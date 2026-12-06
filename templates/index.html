@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VulnSeeker Modular Vulnerability Scanner</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-badge">VS</div>
+            <div>
+                <h1>VulnSeeker</h1>
+                <span>Modular Vulnerability &amp; Configuration Assessment Dashboard</span>
+            </div>
+        </div>
+        <div class="status-pill">Lab Scope: Ready</div>
+    </header>
+
+    <main class="container">
+        <!-- Left Control Panel -->
+        <aside class="panel">
+            <div class="panel-title">
+                <span>Scan Configuration</span>
+            </div>
+
+            <form method="POST" action="/">
+                <div class="form-group">
+                    <label for="target">Target (Ubuntu VM IP / Host)</label>
+                    <input type="text" id="target" name="target" class="mono" value="{{ config.target }}"
+                        placeholder="e.g. 192.168.56.10" required />
+                </div>
+
+                <div class="form-group">
+                    <label for="scan_mode">Scan &amp; Auth Mode</label>
+                    <select id="scan_mode" name="scan_mode" onchange="toggleAuthBox()">
+                        <option value="non-auth" {% if config.scan_mode=='non-auth' %}selected{% endif %}>Non-Auth Scan
+                            (Unauthenticated)</option>
+                        <option value="auth" {% if config.scan_mode=='auth' %}selected{% endif %}>Auth Scan
+                            (Authenticated SSH)</option>
+                        <option value="all" {% if config.scan_mode=='all' %}selected{% endif %}>Full Scan (Non-Auth +
+                            Auth)</option>
+                    </select>
+                </div>
+
+                <div id="authBox" class="auth-box" style="display: none;">
+                    <div class="form-group">
+                        <label for="ssh_user">SSH Username (Lab Target)</label>
+                        <input type="text" id="ssh_user" name="ssh_user" value="{{ config.ssh_user }}"
+                            placeholder="e.g. labadmin" />
+                    </div>
+                    <div class="auth-row">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="ssh_pass">SSH Password</label>
+                            <input type="password" id="ssh_pass" name="ssh_pass" placeholder="Enter password" />
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="ssh_port">Port</label>
+                            <input type="number" id="ssh_port" name="ssh_port" class="mono"
+                                value="{{ config.ssh_port }}" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Specific Plugins / Checks</label>
+                    <div class="checkbox-list">
+                        <label class="check-item">
+                            <span class="check-left">
+                                <input type="checkbox" name="plugins" value="ufw_audit" {% if "ufw_audit" in
+                                    config.plugins %}checked{% endif %} />
+                                Ubuntu UFW Firewall Audit
+                            </span>
+                            <span class="tag">Auth</span>
+                        </label>
+                        <label class="check-item">
+                            <span class="check-left">
+                                <input type="checkbox" name="plugins" value="port_banner" {% if 'port_banner' in
+                                    config.plugins %}checked{% endif %} />
+                                TCP Port &amp; Banner Check
+                            </span>
+                            <span class="tag">Non-Auth</span>
+                        </label>
+
+                        <label class="check-item">
+                            <span class="check-left">
+                                <input type="checkbox" name="plugins" value="web_headers" {% if 'web_headers' in
+                                    config.plugins %}checked{% endif %} />
+                                HTTP Headers &amp; Exposure
+                            </span>
+                            <span class="tag">Non-Auth</span>
+                        </label>
+
+                        <label class="check-item">
+                            <span class="check-left">
+                                <input type="checkbox" name="plugins" value="ssh_audit" {% if 'ssh_audit' in
+                                    config.plugins %}checked{% endif %} />
+                                Ubuntu SSH &amp; Sys Audit
+                            </span>
+                            <span class="tag auth-tag">Auth</span>
+                        </label>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-primary">Run Assessment</button>
+            </form>
+        </aside>
+        <!-- Right Results Area -->
+        <section class="panel">
+            <div class="panel-title">
+                <span>Assessment Findings</span>
+                <div style="display: flex; gap: 8px;">
+                    <a href="/export/json" class="btn-export">Export JSON</a>
+                    <a href="/export/csv" class="btn-export">Export CSV</a>
+                </div>
+                <span class="mono" style="font-size:12px; color:var(--text-secondary);">Target: {{ config.target
+                    }}</span>
+            </div>
+
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Findings</div>
+                    <div class="kpi-value">{{ stats.total }}</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">High Severity</div>
+                    <div class="kpi-value" style="color:var(--high-text);">{{ stats.high }}</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Medium Severity</div>
+                    <div class="kpi-value" style="color:var(--med-text);">{{ stats.medium }}</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Scan Mode</div>
+                    <div class="kpi-value" style="font-size:16px; color:var(--accent-cyan);">{{ config.scan_mode|upper
+                        }}</div>
+                </div>
+            </div>
+
+            {% for item in findings %}
+            <article class="finding-card">
+                <div class="finding-header">
+                    <div class="finding-title">{{ item.title }}</div>
+                    <div class="badges">
+                        <span class="tag {% if item.auth_mode == 'Auth' %}auth-tag{% endif %}">{{ item.auth_mode
+                            }}</span>
+                        <span class="sev {{ item.severity|lower }}">{{ item.severity }}</span>
+                    </div>
+                </div>
+                <div style="font-size:12px; color:var(--text-secondary);">
+                    Plugin: <span class="mono">{{ item.plugin }}</span>
+                </div>
+                <div class="evidence-box mono">{{ item.evidence }}</div>
+                <div class="remediation">
+                    <strong>Remediation:</strong> {{ item.remediation }}
+                </div>
+            </article>
+            {% endfor %}
+        </section>
+    </main>
+
+    <script>
+        function toggleAuthBox() {
+            const mode = document.getElementById("scan_mode").value;
+            const authBox = document.getElementById("authBox");
+            authBox.style.display = (mode === "auth" || mode === "all") ? "block" : "none";
+        }
+        toggleAuthBox();
+    </script>
+</body>
+
+</html>
