@@ -6,6 +6,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VulnSeeker Modular Vulnerability Scanner</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+    <style>
+        .plugin-group {
+            margin-top: 8px;
+        }
+
+        .plugin-group+.plugin-group {
+            margin-top: 12px;
+        }
+
+        .plugin-group-header {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #93c5fd;
+            padding: 5px 6px;
+            margin-bottom: 6px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+        }
+    </style>
 </head>
 
 <body>
@@ -67,47 +87,81 @@
 
                 <div class="form-group">
                     <label>Specific Plugins / Checks</label>
-                    <div class="checkbox-list">
-                        <label class="check-item">
-                            <span class="check-left">
-                                <input type="checkbox" name="plugins" value="ufw_audit" {% if "ufw_audit" in
-                                    config.plugins %}checked{% endif %} />
-                                Ubuntu UFW Firewall Audit
-                            </span>
-                            <span class="tag">Auth</span>
-                        </label>
-                        <label class="check-item">
-                            <span class="check-left">
-                                <input type="checkbox" name="plugins" value="port_banner" {% if 'port_banner' in
-                                    config.plugins %}checked{% endif %} />
-                                TCP Port &amp; Banner Check
-                            </span>
-                            <span class="tag">Non-Auth</span>
-                        </label>
 
-                        <label class="check-item">
-                            <span class="check-left">
-                                <input type="checkbox" name="plugins" value="web_headers" {% if 'web_headers' in
-                                    config.plugins %}checked{% endif %} />
-                                HTTP Headers &amp; Exposure
-                            </span>
-                            <span class="tag">Non-Auth</span>
-                        </label>
+                    <!-- Auth Plugins Group -->
+                    <div class="plugin-group">
+                        <div class="plugin-group-header">Auth Plugins (SSH Required)</div>
+                        <div class="checkbox-list">
+                            <label class="check-item">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="ufw_audit" {% if "ufw_audit" in
+                                        config.plugins %}checked{% endif %} />
+                                    Ubuntu UFW Firewall Audit
+                                </span>
+                                <span class="tag auth-tag">Auth</span>
+                            </label>
+                            <label class="check-item">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="auth_config" {% if "auth_config" in
+                                        config.plugins %}checked{% endif %} />
+                                    Password Policy &amp; Account Audit
+                                </span>
+                                <span class="tag auth-tag">Auth</span>
+                            </label>
+                            <label class="check-item">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="ports_audit" {% if "ports_audit" in
+                                        config.plugins %}checked{% endif %} />
+                                    Listening Ports &amp; Services Audit
+                                </span>
+                                <span class="tag auth-tag">Auth</span>
+                            </label>
+                            <label class="check-item">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="pkg_advisory" {% if "pkg_advisory" in
+                                        config.plugins %}checked{% endif %} />
+                                    Product Version &amp; Update Status
+                                </span>
+                                <span class="tag auth-tag">Auth</span>
+                            </label>
+                            <label class="check-item">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="ssh_audit" {% if "ssh_audit" in
+                                        config.plugins %}checked{% endif %} />
+                                    Ubuntu SSH &amp; Sys Audit
+                                </span>
+                                <span class="tag auth-tag">Auth</span>
+                            </label>
+                        </div>
+                    </div>
 
-                        <label class="check-item">
-                            <span class="check-left">
-                                <input type="checkbox" name="plugins" value="ssh_audit" {% if 'ssh_audit' in
-                                    config.plugins %}checked{% endif %} />
-                                Ubuntu SSH &amp; Sys Audit
-                            </span>
-                            <span class="tag auth-tag">Auth</span>
-                        </label>
+                    <!-- Non-Auth Plugins Group -->
+                    <div class="plugin-group">
+                        <div class="plugin-group-header">Non-Auth Plugins (No Credentials)</div>
+                        <div class="checkbox-list">
+                            <label class="check-item">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="port_banner" {% if "port_banner" in
+                                        config.plugins %}checked{% endif %} />
+                                    TCP Port &amp; Banner Check
+                                </span>
+                                <span class="tag">Non-Auth</span>
+                            </label>
+                            <label class="check-item">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="web_headers" {% if "web_headers" in
+                                        config.plugins %}checked{% endif %} />
+                                    HTTP Headers &amp; Exposure
+                                </span>
+                                <span class="tag">Non-Auth</span>
+                            </label>
+                        </div>
                     </div>
                 </div>
-
                 <button type="submit" class="btn-primary">Run Assessment</button>
             </form>
         </aside>
+
         <!-- Right Results Area -->
         <section class="panel">
             <div class="panel-title">
@@ -121,6 +175,12 @@
             </div>
 
             <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Risk Score &amp; Grade</div>
+                    <div class="kpi-value">{{ stats.risk_score }}/100 <span style="font-size: 16px;">(Grade {{
+                            stats.security_grade }})</span></div>
+                    <div style="font-size: 12px; opacity: 0.8;">{{ stats.risk_label }}</div>
+                </div>
                 <div class="kpi-card">
                     <div class="kpi-label">Total Findings</div>
                     <div class="kpi-value">{{ stats.total }}</div>
@@ -153,7 +213,9 @@
                 <div style="font-size:12px; color:var(--text-secondary);">
                     Plugin: <span class="mono">{{ item.plugin }}</span>
                 </div>
-                <div class="evidence-box mono">{{ item.evidence }}</div>
+                <div class="evidence-box mono" id="ev-{{ loop.index }}">
+                    {{ item.evidence }}
+                </div>
                 <div class="remediation">
                     <strong>Remediation:</strong> {{ item.remediation }}
                 </div>
@@ -163,6 +225,12 @@
     </main>
 
     <script>
+        document.querySelectorAll(".evidence-box").forEach((box) => {
+            box.innerHTML = box.innerHTML.replace(
+                /(https?:\/\/[^\s<|]+)/g,
+                '<a href="$1" target="_blank" rel="noopener noreferrer" style="color: #60a5fa; text-decoration: underline;">$1</a>'
+            );
+        });
         function toggleAuthBox() {
             const mode = document.getElementById("scan_mode").value;
             const authBox = document.getElementById("authBox");

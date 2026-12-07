@@ -1,8 +1,6 @@
 import csv
 import io
 import json
-from flask import Flask, render_template, request
-from core.engine import ScannerEngine
 from flask import Flask, Response, render_template, request
 from core.engine import ScannerEngine
 
@@ -58,9 +56,36 @@ def index():
 
     stats = {
         "total": len(findings),
-        "high": sum(1 for f in findings if f["severity"] == "High"),
-        "medium": sum(1 for f in findings if f["severity"] == "Medium"),
+        "high": sum(1 for f in findings if f.get("severity") == "High"),
+        "medium": sum(1 for f in findings if f.get("severity") == "Medium"),
+        "low": sum(1 for f in findings if f.get("severity") == "Low"),
+        "info": sum(1 for f in findings if f.get("severity") == "Info"),
     }
+
+    risk_score = min(
+        100,
+        stats["high"] * 30
+        + stats["medium"] * 15
+        + stats["low"] * 5
+        + stats["info"] * 2,
+    )
+
+    if risk_score == 0:
+        security_grade = "A"
+        risk_label = "Low Risk"
+    elif risk_score <= 25:
+        security_grade = "B"
+        risk_label = "Moderate Risk"
+    elif risk_score <= 60:
+        security_grade = "C"
+        risk_label = "Elevated Risk"
+    else:
+        security_grade = "D"
+        risk_label = "High Risk"
+
+    stats["risk_score"] = risk_score
+    stats["security_grade"] = security_grade
+    stats["risk_label"] = risk_label
 
     return render_template("index.html", config=config, findings=findings, stats=stats)
 
