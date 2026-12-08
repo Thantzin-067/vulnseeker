@@ -1,6 +1,8 @@
 import re
 from typing import Any, Dict, List, Tuple
+
 import paramiko
+
 from plugins.base_plugin import BasePlugin
 
 
@@ -26,6 +28,34 @@ PRODUCT_RULES: List[Dict[str, Any]] = [
         "min_safe": "8.12.1",
         "past_cves": ["CVE-2025-0167", "CVE-2023-38545"],
         "update_cmd": "sudo apt update && sudo apt install --only-upgrade curl libcurl4",
+    },
+    {
+        "package": "nginx",
+        "label": "NGINX Web Server",
+        "min_safe": "1.26.0",
+        "past_cves": ["CVE-2024-7347", "CVE-2023-44487"],
+        "update_cmd": "sudo apt update && sudo apt install --only-upgrade nginx",
+    },
+    {
+        "package": "apache2",
+        "label": "Apache HTTP Server",
+        "min_safe": "2.4.62",
+        "past_cves": ["CVE-2024-38476", "CVE-2024-39884"],
+        "update_cmd": "sudo apt update && sudo apt install --only-upgrade apache2",
+    },
+    {
+        "package": "openssl",
+        "label": "OpenSSL",
+        "min_safe": "3.0.15",
+        "past_cves": ["CVE-2024-5535", "CVE-2024-2511"],
+        "update_cmd": "sudo apt update && sudo apt install --only-upgrade openssl libssl3t64",
+    },
+    {
+        "package": "mysql-server",
+        "label": "MySQL Server",
+        "min_safe": "8.0.39",
+        "past_cves": ["CVE-2024-21096", "CVE-2023-22084"],
+        "update_cmd": "sudo apt update && sudo apt install --only-upgrade mysql-server",
     },
 ]
 
@@ -82,7 +112,6 @@ class PkgAdvisoryPlugin(BasePlugin):
                 look_for_keys=False,
                 allow_agent=False,
             )
-
             cmd = (
                 f"for p in {pkg_list_str}; do "
                 f"cur=$(dpkg-query -W -f='${{Version}}' \"$p\" 2>/dev/null); "
@@ -91,7 +120,8 @@ class PkgAdvisoryPlugin(BasePlugin):
                 f"echo \"$p|$cur|${{cand:-unknown}}\"; "
                 f"done"
             )
-            _, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+            _, stdout, stderr = client.exec_command(
+                cmd, timeout=max(timeout, 5.0))
             out = stdout.read().decode("utf-8", errors="ignore").strip()
             err = stderr.read().decode("utf-8", errors="ignore").strip()
 
@@ -100,18 +130,21 @@ class PkgAdvisoryPlugin(BasePlugin):
                 parts = line.split("|")
                 if len(parts) == 3:
                     pkg_info_map[parts[0].strip()] = (
-                        parts[1].strip(), parts[2].strip())
-                    if not pkg_info_map and err:
-                        return [
-                            {
-                                "title": "Product Version Check Failed",
-                                "plugin": self.key,
-                                "auth_mode": "Auth",
-                                "severity": "Low",
-                                "evidence": f"[Auth SSH @ {target}:{port}] {err}",
-                                "remediation": "Verify SSH access and dpkg-query / apt-cache availability.",
-                            }
-                        ]
+                        parts[1].strip(),
+                        parts[2].strip(),
+                    )
+
+            if not pkg_info_map and err:
+                return [
+                    {
+                        "title": "Product Version Check Failed",
+                        "plugin": self.key,
+                        "auth_mode": "Auth",
+                        "severity": "Low",
+                        "evidence": f"[Auth SSH @ {target}:{port}] {err}",
+                        "remediation": "Verify SSH access and dpkg-query / apt-cache availability.",
+                    }
+                ]
 
             findings: List[Dict[str, Any]] = []
             for rule in PRODUCT_RULES:
@@ -123,28 +156,33 @@ class PkgAdvisoryPlugin(BasePlugin):
                 cves_text = ", ".join(
                     rule["past_cves"]) if rule["past_cves"] else "None"
 
-                below_baseline = _parse_version_tuple(
-                    current_ver) < _parse_version_tuple(rule["min_safe"])
+                below_baseline = _parse_version_tuple(current_ver) < _parse_version_tuple(
+                    rule["min_safe"]
+                )
                 has_repo_upgrade = (
                     repo_cand not in ("", "(none)", "unknown")
                     and repo_cand != current_ver
-                    and _parse_version_tuple(repo_cand) > _parse_version_tuple(current_ver)
+                    and _parse_version_tuple(repo_cand)
+                    > _parse_version_tuple(current_ver)
                 )
 
-                needs_update = below_baseline or has_repo_upgrade
-                status_label = "UPDATE RECOMMENDED" if needs_update else "NO UPDATE NEEDED (OK)"
-                severity_val = "Medium" if below_baseline else (
-                    "Low" if has_repo_upgrade else "Info")
+                is_outdated = below_baseline or has_repo_upgrade
+                status_label = "OUTDATED (UPDATE NEEDED)" if is_outdated else "UP-TO-DATE (NO UPDATE NEEDED)"
+                severity_val = (
+                    "Medium"
+                    if below_baseline
+                    else ("Low" if has_repo_upgrade else "Info")
+                )
 
                 action_text = (
-                    f"Update needed -> Run: {rule['update_cmd']}"
-                    if needs_update
-                    else "No update required right now (current version is on/above baseline and matches repo candidate)."
+                    f"Outdated -> Run: {rule['update_cmd']}"
+                    if is_outdated
+                    else "Up-to-date -> No update needed right now."
                 )
 
                 findings.append(
                     {
-                        "title": f"{rule['label']} ({pkg})  {status_label}",
+                        "title": f"{rule['label']} ({pkg}) | {status_label}",
                         "plugin": self.key,
                         "auth_mode": "Auth",
                         "severity": severity_val,
@@ -152,8 +190,8 @@ class PkgAdvisoryPlugin(BasePlugin):
                             f"[Auth SSH @ {target}:{port}] "
                             f"Status: {status_label} | "
                             f"Current: {current_ver} | "
-                            f"Repo Candidate: {repo_cand} | "
-                            f"Past CVEs (Ref): {cves_text}"
+                            f"Candidate: {repo_cand} | "
+                            f"CVEs: {cves_text}"
                         ),
                         "remediation": action_text,
                     }

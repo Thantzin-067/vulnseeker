@@ -108,14 +108,14 @@
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
                             </label>
-                            <label class="check-item">
+                            <!-- <label class="check-item">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="ports_audit" {% if "ports_audit" in
                                         config.plugins %}checked{% endif %} />
                                     Listening Ports &amp; Services Audit
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
-                            </label>
+                            </label> -->
                             <label class="check-item">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="pkg_advisory" {% if "pkg_advisory" in
@@ -126,12 +126,20 @@
                             </label>
                             <label class="check-item">
                                 <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="auth_log_audit" {% if "auth_log_audit"
+                                        in config.plugins %}checked{% endif %} />
+                                    SSH Auth Log &amp; Failed Login Audit
+                                </span>
+                                <span class="tag auth-tag">Auth</span>
+                            </label>
+                            <!-- <label class="check-item">
+                                <span class="check-left">
                                     <input type="checkbox" name="plugins" value="ssh_audit" {% if "ssh_audit" in
                                         config.plugins %}checked{% endif %} />
                                     Ubuntu SSH &amp; Sys Audit
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
-                            </label>
+                            </label> -->
                         </div>
                     </div>
 
