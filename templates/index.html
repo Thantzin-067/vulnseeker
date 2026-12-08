@@ -132,6 +132,14 @@
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
                             </label>
+                            <label class="check-item">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="sys_health_audit" {%
+                                        if "sys_health_audit" in config.plugins %}checked{% endif %} />
+                                    Disk Usage &amp; System Health Audit
+                                </span>
+                                <span class="tag auth-tag">Auth</span>
+                            </label>
                             <!-- <label class="check-item">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="ssh_audit" {% if "ssh_audit" in
