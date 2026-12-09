@@ -6,26 +6,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VulnSeeker Modular Vulnerability Scanner</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
-    <style>
-        .plugin-group {
-            margin-top: 8px;
-        }
-
-        .plugin-group+.plugin-group {
-            margin-top: 12px;
-        }
-
-        .plugin-group-header {
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            text-transform: uppercase;
-            color: #93c5fd;
-            padding: 5px 6px;
-            margin-bottom: 6px;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.25);
-        }
-    </style>
 </head>
 
 <body>
@@ -87,7 +67,6 @@
 
                 <div class="form-group">
                     <label>Specific Plugins / Checks</label>
-
                     <!-- Auth Plugins Group -->
                     <div class="plugin-group">
                         <div class="plugin-group-header">Auth Plugins (SSH Required)</div>
@@ -150,7 +129,6 @@
                             </label> -->
                         </div>
                     </div>
-
                     <!-- Non-Auth Plugins Group -->
                     <div class="plugin-group">
                         <div class="plugin-group-header">Non-Auth Plugins (No Credentials)</div>
@@ -216,29 +194,110 @@
                 </div>
             </div>
 
-            {% for item in findings %}
-            <article class="finding-card">
-                <div class="finding-header">
-                    <div class="finding-title">{{ item.title }}</div>
-                    <div class="badges">
-                        <span class="tag {% if item.auth_mode == 'Auth' %}auth-tag{% endif %}">{{ item.auth_mode
-                            }}</span>
-                        <span class="sev {{ item.severity|lower }}">{{ item.severity }}</span>
+            <!-- 1. Raw Findings View -->
+            <div id="rawFindingsView">
+                {% for item in findings %}
+                <article class="finding-card">
+                    <div class="finding-header">
+                        <div class="finding-title">{{ item.title }}</div>
+                        <div class="badges">
+                            <span class="tag {% if item.auth_mode == 'Auth' %}auth-tag{% endif %}">{{ item.auth_mode
+                                }}</span>
+                            <span class="sev {{ item.severity|lower }}">{{ item.severity }}</span>
+                        </div>
+                    </div>
+                    <div style="font-size:12px; color:var(--text-secondary);">
+                        Plugin: <span class="mono">{{ item.plugin }}</span>
+                    </div>
+                    <div class="evidence-box mono" id="ev-{{ loop.index }}">{{ item.evidence }}
+                    </div>
+                    <div class="remediation">
+                        <strong>Remediation:</strong> {{ item.remediation }}
+                    </div>
+                </article>
+                {% endfor %}
+
+                {% if findings %}
+                <div class="visual-trigger-wrap">
+                    <button type="button" class="btn-visual" onclick="openVisualDashboard()">
+                        Show Visual Result &amp; Recommendations
+                    </button>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- 2. Visual Dashboard + Fix / No-Fix Recommendations View -->
+            <div id="visualDashboardView" class="visual-dashboard">
+                <div class="visual-header">
+                    <div>
+                        <div style="font-size: 15px; font-weight: 700; color: #f8fafc;">
+                            Visual Summary &amp; Actionable Recommendations
+                        </div>
+                        <div style="font-size: 12px; color: var(--text-secondary);">
+
+                            <div style="font-size: 12px; color: var(--text-secondary);">
+                                Target: <span class="mono">{{ config.target }}</span> Risk Score: {{ stats.risk_score
+                                }}/100
+                                <span id="scanMetaInfo" class="mono" style="margin-left: 8px; color: #38bdf8;"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-secondary-view" onclick="closeVisualDashboard()">
+                        Back to Raw Findings
+                    </button>
+                </div>
+
+                <div class="charts-grid">
+                    <div class="chart-card">
+                        <div class="chart-title">Findings by Severity</div>
+                        <div id="severityChartContainer"></div>
+                    </div>
+
+                    <div class="chart-card">
+                        <div class="chart-title">Findings by Plugin</div>
+                        <div id="pluginChartContainer"></div>
                     </div>
                 </div>
-                <div style="font-size:12px; color:var(--text-secondary);">
-                    Plugin: <span class="mono">{{ item.plugin }}</span>
+                <div id="pluginStatusCard" class="chart-card" style="margin-bottom: 14px;">
+                    <div class="chart-title">Plugin Execution Status (Failed / Skipped)</div>
+                    <div id="pluginStatusBody" style="font-size: 13px; line-height: 1.6;"></div>
                 </div>
-                <div class="evidence-box mono" id="ev-{{ loop.index }}">
-                    {{ item.evidence }}
+                <div class="filter-bar" style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+                    <button type="button" id="filterBtnAll" class="btn-filter active" onclick="setAdviceFilter('all')">
+                        All
+                    </button>
+                    <button type="button" id="filterBtnFix" class="btn-filter" onclick="setAdviceFilter('fix')">
+                        Action Needed
+                    </button>
+                    <button type="button" id="filterBtnOk" class="btn-filter" onclick="setAdviceFilter('ok')">
+                        No Immediate Action
+                    </button>
                 </div>
-                <div class="remediation">
-                    <strong>Remediation:</strong> {{ item.remediation }}
+
+                <div class="advice-grid">
+
+                    <div class="advice-grid">
+                        <div class="advice-box fix-box">
+                            <div class="advice-heading" style="color: #f87171;">
+                                ပြင်သင့်သော အချက်များ (Action Needed)
+                            </div>
+                            <ul id="fixListContainer" class="advice-list"></ul>
+                        </div>
+
+                        <div class="advice-box ok-box">
+                            <div class="advice-heading" style="color: #34d399;">
+                                ပြင်ရန် မလိုသေးသော အချက်များ (No Immediate Action Needed)
+                            </div>
+                            <ul id="noFixListContainer" class="advice-list"></ul>
+                        </div>
+                    </div>
                 </div>
-            </article>
-            {% endfor %}
         </section>
     </main>
+
+    <script id="findingsDataJson" type="application/json">
+        {{ findings | tojson }}
+    </script>
 
     <script>
         document.querySelectorAll(".evidence-box").forEach((box) => {
@@ -247,12 +306,351 @@
                 '<a href="$1" target="_blank" rel="noopener noreferrer" style="color: #60a5fa; text-decoration: underline;">$1</a>'
             );
         });
+
         function toggleAuthBox() {
-            const mode = document.getElementById("scan_mode").value;
+            const mode = document.getElementById("scan_mode");
             const authBox = document.getElementById("authBox");
-            authBox.style.display = (mode === "auth" || mode === "all") ? "block" : "none";
+            if (!mode || !authBox) return;
+            authBox.style.display = (mode.value === "auth" || mode.value === "all") ? "block" : "none";
         }
         toggleAuthBox();
+
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function renderBarChart(containerId, entries, colorMap, fallbackColor) {
+            const container = document.getElementById(containerId);
+            if (!container) return; if (!entries.length) {
+                container.innerHTML = '<div style="font-size:12px; color:var(--text-secondary);">No data available.</div>';
+                return;
+            }
+
+            const maxVal = Math.max.apply(null, entries.map(function (pair) { return pair[1]; }).concat([1]));
+            container.innerHTML = entries.map(function (pair) {
+                const label = pair[0];
+                const count = pair[1];
+                const pct = Math.round((count / maxVal) * 100);
+                const color = (colorMap && colorMap[label]) ? colorMap[label] : (fallbackColor || "#38bdf8");
+                return (
+                    '<div class="bar-row">' +
+                    '<div class="bar-meta">' +
+                    '<span>' + escapeHtml(label) + '</span>' +
+                    '<span class="mono">' + count + '</span>' +
+                    '</div>' +
+                    '<div class="bar-track">' +
+                    '<div class="bar-fill" style="width: ' + pct + '%; background: ' + color + ';"></div>' +
+                    '</div>' +
+                    '</div>'
+                );
+            }).join("");
+        }
+
+        function needsFix(item) {
+            const sev = String((item && item.severity) || "").toLowerCase();
+            const title = String((item && item.title) || "").toUpperCase();
+            const evidence = String((item && item.evidence) || "").toUpperCase();
+
+            if (sev === "high" || sev === "medium") return true;
+            if (
+                title.indexOf("OUTDATED") !== -1 ||
+                title.indexOf("INACTIVE") !== -1 ||
+                title.indexOf("FAILED") !== -1 ||
+                title.indexOf("MISSING") !== -1
+            ) {
+                return true;
+            }
+            if (
+                evidence.indexOf("OUTDATED") !== -1 ||
+                evidence.indexOf("INACTIVE") !== -1 ||
+                evidence.indexOf("WEAKNESSES") !== -1
+            ) {
+                return true;
+            }
+            return false;
+        }
+
+        function getMyanmarNote(it) {
+            const text = (String((it && it.title) || "") + " " + String((it && it.evidence) || "")).toLowerCase();
+            if (text.indexOf("password") !== -1 || text.indexOf("login.defs") !== -1) {
+                return "Password သက်တမ်းနဲ့ အရှည်စည်းကမ်း အားနည်းနေလို့ ခိုင်မာအောင် ပြင်သင့်သည်။";
+            }
+            if (text.indexOf("failed ssh") !== -1 || text.indexOf("authentication attempts") !== -1) {
+                return "SSH ဝင်ရောက်မှု မှားယွင်းကြိုးစားမှု များနေလို့ log စစ်ပြီး ကာကွယ်မှု တိုးမြှင့်သင့်သည်။";
+            }
+            if (text.indexOf("ufw") !== -1 && text.indexOf("inactive") !== -1) {
+                return "System/disk ကောင်းပေမဲ့ UFW firewall ပိတ်ထားလို့ စစ်ဆေးပြီး ဖွင့်/ပြင်သင့်သည်။";
+            }
+            if (text.indexOf("missing http security headers") !== -1) {
+                return "Web server မှာ security header တွေ လိုနေလို့ ထည့်သွင်းပြင်ဆင်သင့်သည်။";
+            }
+            if (text.indexOf("outdated") !== -1) {
+                return "Software/package ဟောင်းနေလို့ update တင်ပြီး ပြင်သင့်သည်။";
+            }
+            return "လုံခြုံရေး သို့မဟုတ် configuration အရ စစ်ဆေးပြီး လိုအပ်သလို ပြင်ဆင်သင့်သည်။";
+        }
+
+        function buildVisualDashboard() {
+            let findings = [];
+            try {
+                const rawEl = document.getElementById("findingsDataJson");
+                findings = rawEl ? JSON.parse(rawEl.textContent || "[]") : [];
+            } catch (e) {
+                findings = [];
+            }
+
+            const sevCounts = { High: 0, Medium: 0, Low: 0, Info: 0 };
+            const pluginCounts = {};
+            const fixItems = [];
+            const okItems = [];
+
+            findings.forEach(function (item) {
+                const sevRaw = String((item && item.severity) || "Info").toLowerCase();
+                const sevKey = sevRaw === "high" ? "High"
+                    : sevRaw === "medium" ? "Medium"
+                        : sevRaw === "low" ? "Low" : "Info";
+                sevCounts[sevKey] = (sevCounts[sevKey] || 0) + 1;
+
+                const pName = (item && item.plugin) || "unknown";
+                pluginCounts[pName] = (pluginCounts[pName] || 0) + 1;
+
+                if (needsFix(item)) {
+                    fixItems.push(item);
+                } else {
+                    okItems.push(item);
+                }
+            });
+
+            renderPluginStatus(findings, pluginCounts);
+
+            renderBarChart(
+                "severityChartContainer",
+                Object.entries(sevCounts),
+                {
+                    High: "#ef4444",
+                    Medium: "#f59e0b",
+                    Low: "#38bdf8",
+                    Info: "#64748b"
+                },
+                "#38bdf8"
+            );
+
+            renderBarChart(
+                "pluginChartContainer",
+                Object.entries(pluginCounts),
+                null,
+                "#22d3ee"
+            );
+
+            const fixList = document.getElementById("fixListContainer");
+            const okList = document.getElementById("noFixListContainer");
+
+            if (fixList) {
+                if (fixItems.length) {
+                    fixList.innerHTML = fixItems.map(function (it) {
+                        const serviceNote = getServiceQuickNote(it);
+                        const serviceHtml = serviceNote
+                            ? '<br/><span style="color:#93c5fd;"> ဝန်ဆောင်မှု (Service): ' + escapeHtml(serviceNote) + '</span>'
+                            : '';
+
+                        return (
+                            '<li class="advice-item">' +
+                            '<strong>' + escapeHtml(it.title) + '</strong><br/>' +
+                            '<span style="color:#fde68a;"> အဓိပ္ပာယ်: ' + escapeHtml(getMyanmarNote(it)) + '</span>' +
+                            serviceHtml + '<br/>' +
+                            '<span style="color:#cbd5e1;"> လုပ်ဆောင်ရန်: ' + escapeHtml(it.remediation || "Review and apply recommended configuration/update.") + '</span>' +
+                            '</li>'
+                        );
+                    }).join("");
+                } else {
+                    fixList.innerHTML = '<li class="advice-item" style="color:#94a3b8;">အခုလောလောဆယ် ချက်ချင်းပြင်ရန် လိုအပ်သော High/Medium ပြဿနာ မတွေ့ရှိပါ။</li>';
+                }
+            }
+
+            if (okList) {
+                if (okItems.length) {
+                    okList.innerHTML = okItems.map(function (it) {
+                        return (
+                            '<li class="advice-item">' +
+                            '<strong>' + escapeHtml(it.title) + '</strong><br/>' +
+                            '<span style="color:#a7f3d0;"> လက်ရှိ အခြေအနေ အဆင်ပြေနေသေးသည် (ပြင်ရန် မလိုသေးပါ)။</span>' +
+                            '</li>'
+                        );
+                    }).join("");
+                } else {
+                    okList.innerHTML = '<li class="advice-item" style="color:#94a3b8;">ပြင်ရန် မလိုသေးသော အချက် သီးသန့် မရှိပါ။</li>';
+                }
+            }
+        }
+        function getServiceQuickNote(item) {
+            const portVal = item && item.port ? String(item.port).trim() : "";
+            const text = String(
+                ((item && item.title) || "") + " " +
+                ((item && item.plugin) || "") + " " +
+                ((item && item.detail) || "")
+            ).toLowerCase();
+
+            const serviceMap = {
+                "21": "FTP (File Transfer)  Cleartext ဖြစ်နိုင်လို့ anonymous login / weak password ရှိမရှိ စစ်ပါ (SFTP/FTPS သုံးရန် စဉ်းစားပါ)။",
+                "22": "SSH (Secure Shell)  Remote login ဝန်ဆောင်မှု ဖြစ်ပြီး root login ပိတ်ထားမှု၊ key auth နဲ့ brute-force ရှိမရှိ စစ်ပါ။",
+                "23": "Telnet  Unencrypted remote access ဖြစ်လို့ လုံခြုံမှုအားနည်းသည်၊ ပိတ်ထားပြီး SSH သို့ ပြောင်းသုံးသင့်သည်။",
+                "80": "HTTP (Web)  Web server/banner ဖြစ်ပြီး exposed admin/directory တွေနဲ့ login လုံခြုံရေး စစ်ပါ။",
+                "139": "NetBIOS / SMB  File/printer sharing ဝန်ဆောင်မှု ဖြစ်ပြီး open share နဲ့ version vulnerability စစ်ပါ။",
+                "443": "HTTPS (Secure Web)  TLS/SSL encrypted web ဖြစ်ပြီး certificate နဲ့ security headers တွေကို စစ်ပါ။",
+                "445": "SMB  Windows/Samba share ဝန်ဆောင်မှု ဖြစ်ပြီး SMBv1 / null session / share permission တွေ စစ်ပါ။",
+                "3306": "MySQL Database  Database port ဖြစ်ပြီး network ထဲမှာ open ဖြစ်နေရင် access control နဲ့ config စစ်ပါ။"
+            };
+
+            if (portVal && serviceMap[portVal]) {
+                return serviceMap[portVal];
+            }
+            if (text.indexOf("ftp") !== -1 || text.indexOf(":21") !== -1) return serviceMap["21"];
+            if (text.indexOf("ssh") !== -1 || text.indexOf(":22") !== -1) return serviceMap["22"];
+            if (text.indexOf("telnet") !== -1 || text.indexOf(":23") !== -1) return serviceMap["23"];
+            if (text.indexOf("https") !== -1 || text.indexOf(":443") !== -1) return serviceMap["443"];
+            if (text.indexOf("http") !== -1 || text.indexOf(":80") !== -1) return serviceMap["80"];
+            if (text.indexOf("smb") !== -1 || text.indexOf(":445") !== -1) return serviceMap["445"];
+            if (text.indexOf("mysql") !== -1 || text.indexOf(":3306") !== -1) return serviceMap["3306"];
+
+            return "";
+        }
+        function renderPluginStatus(findings, pluginCounts) {
+            const card = document.getElementById("pluginStatusCard");
+            const box = document.getElementById("pluginStatusBody");
+            if (!card || !box) return;
+
+            let selectedPlugins = [];
+            try {
+                selectedPlugins = JSON.parse(card.getAttribute("data-selected-plugins") || "[]");
+                if (!Array.isArray(selectedPlugins)) selectedPlugins = [];
+            } catch (e) {
+                selectedPlugins = [];
+            }
+
+            if (selectedPlugins.length === 0 && pluginCounts) {
+                selectedPlugins = Object.keys(pluginCounts);
+            }
+
+            let scanMode = "NON-AUTH";
+            try {
+                const parsedMode = JSON.parse(card.getAttribute("data-scan-mode") || '"NON-AUTH"');
+                scanMode = String(parsedMode || "NON-AUTH").toUpperCase();
+            } catch (e) {
+                scanMode = String(card.getAttribute("data-scan-mode") || "NON-AUTH").toUpperCase();
+            }
+
+            const authOnlyPlugins = ["ssh_audit", "auth_log_audit", "password_policy", "pkg_advisory", "system_health"];
+            const skippedList = [];
+            const zeroOrFailedList = [];
+
+            selectedPlugins.forEach(function (pName) {
+                const count = (pluginCounts && pluginCounts[pName]) || 0;
+                const isAuthPlugin = authOnlyPlugins.indexOf(pName) !== -1;
+
+                if (scanMode === "NON-AUTH" && isAuthPlugin && count === 0) {
+                    skippedList.push(pName + " (NON-AUTH mode ဖြစ်လို့ ကျော်ထား/မစစ်ရသေး)");
+                } else if (count === 0) {
+                    zeroOrFailedList.push(pName + " (Finding မထွက်  0 findings / check skip or fail)");
+                }
+            });
+
+            let html = "";
+
+            if (zeroOrFailedList.length > 0) {
+                html += "<div style='margin-bottom: 8px; color: #fbbf24;'><strong>Unconfirmed / Zero-Finding / Possible Failed Plugins:</strong><ul style='margin: 4px 0 0 18px;'>";
+                zeroOrFailedList.forEach(function (item) {
+                    html += "<li><span class='mono'>" + escapeHtml(item) + "</span></li>";
+                });
+                html += "</ul></div>";
+            }
+
+            if (skippedList.length > 0) {
+                html += "<div style='margin-bottom: 8px; color: #94a3b8;'><strong>Skipped Plugins:</strong><ul style='margin: 4px 0 0 18px;'>";
+                skippedList.forEach(function (item) {
+                    html += "<li><span class='mono'>" + escapeHtml(item) + "</span></li>";
+                });
+                html += "</ul></div>";
+            }
+
+            if (zeroOrFailedList.length === 0 && skippedList.length === 0) {
+                html += "<div style='color: #34d399;'>Active plugins completed with findings (" + selectedPlugins.length + " plugin(s) reported).</div>";
+            }
+
+            box.innerHTML = html;
+        }
+
+
+
+        let currentAdviceFilter = "all";
+
+        function setAdviceFilter(mode) {
+            currentAdviceFilter = mode || "all";
+
+            const fixBox = document.querySelector(".advice-box.fix-box");
+            const okBox = document.querySelector(".advice-box.ok-box");
+            const grid = document.querySelector(".advice-grid");
+
+            const btnAll = document.getElementById("filterBtnAll");
+            const btnFix = document.getElementById("filterBtnFix");
+            const btnOk = document.getElementById("filterBtnOk");
+
+            if (btnAll) btnAll.classList.toggle("active", currentAdviceFilter === "all");
+            if (btnFix) btnFix.classList.toggle("active", currentAdviceFilter === "fix");
+            if (btnOk) btnOk.classList.toggle("active", currentAdviceFilter === "ok");
+
+            if (currentAdviceFilter === "all") {
+                if (fixBox) fixBox.style.display = "block";
+                if (okBox) okBox.style.display = "block";
+                if (grid) grid.style.gridTemplateColumns = "";
+            } else if (currentAdviceFilter === "fix") {
+                if (fixBox) fixBox.style.display = "block";
+                if (okBox) okBox.style.display = "none";
+                if (grid) grid.style.gridTemplateColumns = "1fr";
+            } else if (currentAdviceFilter === "ok") {
+                if (fixBox) fixBox.style.display = "none";
+                if (okBox) okBox.style.display = "block";
+                if (grid) grid.style.gridTemplateColumns = "1fr";
+            }
+        }
+
+        function updateScanMeta(elapsedMs) {
+            const metaEl = document.getElementById("scanMetaInfo");
+            if (!metaEl) return;
+            const now = new Date();
+            const pad = function (n) { return String(n).padStart(2, "0"); };
+            const ts = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate()) +
+                " " + pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds());
+            const sec = ((elapsedMs || 0) / 1000).toFixed(2);
+            metaEl.textContent = " Viewed: " + ts + " (" + sec + "s)";
+        }
+
+        function openVisualDashboard() {
+            const t0 = performance.now();
+            buildVisualDashboard();
+            updateScanMeta(performance.now() - t0);
+            setAdviceFilter(currentAdviceFilter);
+            const rawView = document.getElementById("rawFindingsView");
+            const visView = document.getElementById("visualDashboardView");
+            if (rawView) rawView.style.display = "none";
+            if (visView) {
+                visView.style.display = "block";
+                visView.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+        }
+
+        function closeVisualDashboard() {
+            const rawView = document.getElementById("rawFindingsView");
+            const visView = document.getElementById("visualDashboardView");
+            if (visView) visView.style.display = "none";
+            if (rawView) {
+                rawView.style.display = "block";
+                rawView.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+        }
     </script>
 </body>
 
