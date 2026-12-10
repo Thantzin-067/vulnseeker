@@ -167,6 +167,14 @@
                 <span class="mono" style="font-size:12px; color:var(--text-secondary);">Target: {{ config.target
                     }}</span>
             </div>
+            {% if validation_errors %}
+            <div
+                style="margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); color: #fde68a; font-size: 13px;">
+                {% for err in validation_errors %}
+                <div>{{ err }}</div>
+                {% endfor %}
+            </div>
+            {% endif %}
 
             <div class="kpi-grid">
                 <div class="kpi-card">
@@ -192,6 +200,26 @@
                     <div class="kpi-value" style="font-size:16px; color:var(--accent-cyan);">{{ config.scan_mode|upper
                         }}</div>
                 </div>
+            </div>
+            <!-- Recent Scan History -->
+            <div class="chart-card" style="margin-bottom: 14px;">
+                <div class="chart-title">Recent Scan History (SQLite)</div>
+                {% if history_list %}
+                <div style="display: flex; flex-direction: column; gap: 6px; max-height: 170px; overflow-y: auto;">
+                    {% for h in history_list %}
+                    <a href="/history/{{ h.id }}"
+                        class="history-row {% if active_history_id == h.id %}history-row-active{% endif %}" <span
+                        class="mono" style="color: #94a3b8;">#{{ h.id }} · {{ h.created_at }}</span>
+                        <span class="mono" style="color: #38bdf8; font-weight: 600;">{{ h.target }}</span>
+                        <span class="tag">{{ h.scan_mode|upper }}</span>
+                        <span>Grade <strong>{{ h.security_grade }}</strong> ({{ h.total_findings }} findings)</span>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div style="font-size: 12px; color: var(--text-secondary);">No saved scans yet. Run a scan to save
+                    history.</div>
+                {% endif %}
             </div>
 
             <!-- 1. Raw Findings View -->
@@ -495,28 +523,30 @@
             ).toLowerCase();
 
             const serviceMap = {
-                "21": "FTP (File Transfer)  Cleartext ဖြစ်နိုင်လို့ anonymous login / weak password ရှိမရှိ စစ်ပါ (SFTP/FTPS သုံးရန် စဉ်းစားပါ)။",
-                "22": "SSH (Secure Shell)  Remote login ဝန်ဆောင်မှု ဖြစ်ပြီး root login ပိတ်ထားမှု၊ key auth နဲ့ brute-force ရှိမရှိ စစ်ပါ။",
-                "23": "Telnet  Unencrypted remote access ဖြစ်လို့ လုံခြုံမှုအားနည်းသည်၊ ပိတ်ထားပြီး SSH သို့ ပြောင်းသုံးသင့်သည်။",
-                "80": "HTTP (Web)  Web server/banner ဖြစ်ပြီး exposed admin/directory တွေနဲ့ login လုံခြုံရေး စစ်ပါ။",
-                "139": "NetBIOS / SMB  File/printer sharing ဝန်ဆောင်မှု ဖြစ်ပြီး open share နဲ့ version vulnerability စစ်ပါ။",
-                "443": "HTTPS (Secure Web)  TLS/SSL encrypted web ဖြစ်ပြီး certificate နဲ့ security headers တွေကို စစ်ပါ။",
-                "445": "SMB  Windows/Samba share ဝန်ဆောင်မှု ဖြစ်ပြီး SMBv1 / null session / share permission တွေ စစ်ပါ။",
-                "3306": "MySQL Database  Database port ဖြစ်ပြီး network ထဲမှာ open ဖြစ်နေရင် access control နဲ့ config စစ်ပါ။"
+                "21": "FTP (File Transfer) Cleartext ဖြစ်နိုင်လို့ anonymous login / weak password ရှိမရှိ စစ်ပါ (SFTP/FTPS သုံးပါ)။",
+                "22": "SSH (Secure Shell) Remote login ဝန်ဆောင်မှု ဖြစ်ပြီး root login ပိတ်ထားမှု၊ key auth နဲ့ brute-force ရှိမရှိ စစ်ပါ။",
+                "23": "Telnet Unencrypted remote access ဖြစ်လို့ လုံခြုံမှုအားနည်းသည်။ ပိတ်ထားပြီး SSH သို့ ပြောင်းသုံးသင့်သည်။",
+                "80": "HTTP (Web) Web server/banner ဖြစ်ပြီး exposed admin/directory တွေနဲ့ login လုံခြုံရေး စစ်ပါ။",
+                "139": "NetBIOS / SMB File/printer sharing ဝန်ဆောင်မှု ဖြစ်ပြီး open share နဲ့ version vulnerability စစ်ပါ။",
+                "443": "HTTPS (Secure Web) TLS/SSL encrypted web ဖြစ်ပြီး certificate နဲ့ security headers တွေကို စစ်ပါ။",
+                "445": "SMB Windows/Samba share ဝန်ဆောင်မှု ဖြစ်ပြီး SMBv1 / null session / share permission တွေ စစ်ပါ။",
+                "3306": "MySQL Database Database port ဖြစ်ပြီး network ထဲမှာ open ဖြစ်နေရင် access control နဲ့ config စစ်ပါ။"
             };
 
             if (portVal && serviceMap[portVal]) {
                 return serviceMap[portVal];
             }
-            if (text.indexOf("ftp") !== -1 || text.indexOf(":21") !== -1) return serviceMap["21"];
-            if (text.indexOf("ssh") !== -1 || text.indexOf(":22") !== -1) return serviceMap["22"];
-            if (text.indexOf("telnet") !== -1 || text.indexOf(":23") !== -1) return serviceMap["23"];
-            if (text.indexOf("https") !== -1 || text.indexOf(":443") !== -1) return serviceMap["443"];
-            if (text.indexOf("http") !== -1 || text.indexOf(":80") !== -1) return serviceMap["80"];
-            if (text.indexOf("smb") !== -1 || text.indexOf(":445") !== -1) return serviceMap["445"];
-            if (text.indexOf("mysql") !== -1 || text.indexOf(":3306") !== -1) return serviceMap["3306"];
 
-            return "";
+            if (text.includes("21") || text.includes("ftp")) return serviceMap["21"];
+            if (text.includes("22") || text.includes("ssh")) return serviceMap["22"];
+            if (text.includes("23") || text.includes("telnet")) return serviceMap["23"];
+            if (text.includes("445") || text.includes("smb") || text.includes("samba")) return serviceMap["445"];
+            if (text.includes("139") || text.includes("netbios")) return serviceMap["139"];
+            if (text.includes("443") || text.includes("https")) return serviceMap["443"];
+            if (text.includes("80") || text.includes("http")) return serviceMap["80"];
+            if (text.includes("3306") || text.includes("mysql")) return serviceMap["3306"];
+
+            return null;
         }
         function renderPluginStatus(findings, pluginCounts) {
             const card = document.getElementById("pluginStatusCard");

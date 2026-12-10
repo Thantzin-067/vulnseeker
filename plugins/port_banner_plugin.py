@@ -1,5 +1,5 @@
 import socket
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from plugins.base_plugin import BasePlugin
 
 
@@ -12,6 +12,38 @@ class PortBannerPlugin(BasePlugin):
 
     COMMON_PORTS = [21, 22, 23, 25, 53, 80,
                     110, 143, 443, 445, 3306, 8000, 8080]
+
+    # (match_substrings_all_lower, service_label, detected_ver, severity, remediation)
+    OUTDATED_RULES: List[Tuple[Tuple[str, ...], str, str, str, str]] = [
+        (
+            ("vsftpd", "2.3.4"),
+            "FTP (vsFTPd)",
+            "2.3.4",
+            "High",
+            "Upgrade vsFTPd to a supported version, disable anonymous/unencrypted FTP, and use SFTP/FTPS.",
+        ),
+        (
+            ("openssh", "4.7p1"),
+            "SSH (OpenSSH)",
+            "4.7p1",
+            "High",
+            "Upgrade OpenSSH to a current supported release and disable legacy SSHv1 / weak key algorithms.",
+        ),
+        (
+            ("apache", "2.2."),
+            "HTTP (Apache)",
+            "2.2.x",
+            "Medium",
+            "Upgrade Apache HTTP Server to a supported version and apply latest security patches.",
+        ),
+        (
+            ("samba", "3.0."),
+            "SMB (Samba)",
+            "3.0.x",
+            "High",
+            "Upgrade Samba to a supported release, disable SMBv1, and restrict SMB ports via firewall.",
+        ),
+    ]
 
     def _get_banner(self, target: str, port: int, timeout: float) -> str:
         try:
@@ -26,6 +58,22 @@ class PortBannerPlugin(BasePlugin):
                 return first_line[0].strip() if first_line else "No banner returned"
         except Exception:
             return "No banner returned"
+
+    def _check_outdated_banner(self, target: str, port: int, banner: str) -> Dict[str, Any] | None:
+        if not banner or banner == "No banner returned":
+            return None
+        lower_banner = banner.lower()
+        for tokens, service_label, ver_label, sev, rem in self.OUTDATED_RULES:
+            if all(tok in lower_banner for tok in tokens):
+                return {
+                    "title": f"Outdated {service_label} Version Detected ({ver_label})",
+                    "plugin": self.key,
+                    "auth_mode": "Non-Auth",
+                    "severity": sev,
+                    "evidence": f"Target {target}:{port}/tcp banner indicates legacy/outdated version -> {banner}",
+                    "remediation": rem,
+                }
+        return None
 
     def run(self, target: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
         timeout = float(context.get("timeout", 0.8))
@@ -50,6 +98,11 @@ class PortBannerPlugin(BasePlugin):
                                 else "Verify this service is required and restrict exposure with firewall rules."
                             ),
                         })
+
+                        outdated_finding = self._check_outdated_banner(
+                            target, port, banner)
+                        if outdated_finding:
+                            findings.append(outdated_finding)
             except Exception:
                 continue
 

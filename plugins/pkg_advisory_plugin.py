@@ -111,6 +111,7 @@ class PkgAdvisoryPlugin(BasePlugin):
                 auth_timeout=timeout,
                 look_for_keys=False,
                 allow_agent=False,
+
             )
             cmd = (
                 f"for p in {pkg_list_str}; do "

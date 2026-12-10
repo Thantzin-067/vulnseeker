@@ -52,6 +52,7 @@ class AuthLogAuditPlugin(BasePlugin):
                 auth_timeout=timeout,
                 look_for_keys=False,
                 allow_agent=False,
+
             )
 
             _, stdout, stderr = client.exec_command(
