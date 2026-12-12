@@ -67,11 +67,20 @@
 
                 <div class="form-group">
                     <label>Specific Plugins / Checks</label>
+
+                    <!-- Level Filter Tabs -->
+                    <div class="plugin-level-tabs" role="tablist" aria-label="Plugin level filter">
+                        <button type="button" class="level-tab-btn active" data-level="ALL">All</button>
+                        <button type="button" class="level-tab-btn" data-level="NETWORK">Network Level</button>
+                        <button type="button" class="level-tab-btn" data-level="SERVICE">Service Level</button>
+                        <button type="button" class="level-tab-btn" data-level="SYSTEM">System Level</button>
+                    </div>
+
                     <!-- Auth Plugins Group -->
                     <div class="plugin-group">
                         <div class="plugin-group-header">Auth Plugins (SSH Required)</div>
                         <div class="checkbox-list">
-                            <label class="check-item">
+                            <label class="check-item" data-plugin-item data-level="NETWORK">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="ufw_audit" {% if "ufw_audit" in
                                         config.plugins %}checked{% endif %} />
@@ -79,7 +88,8 @@
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
                             </label>
-                            <label class="check-item">
+
+                            <label class="check-item" data-plugin-item data-level="SYSTEM">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="auth_config" {% if "auth_config" in
                                         config.plugins %}checked{% endif %} />
@@ -87,15 +97,17 @@
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
                             </label>
-                            <!-- <label class="check-item">
+
+                            <label class="check-item" data-plugin-item data-level="NETWORK">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="ports_audit" {% if "ports_audit" in
                                         config.plugins %}checked{% endif %} />
                                     Listening Ports &amp; Services Audit
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
-                            </label> -->
-                            <label class="check-item">
+                            </label>
+
+                            <label class="check-item" data-plugin-item data-level="SERVICE">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="pkg_advisory" {% if "pkg_advisory" in
                                         config.plugins %}checked{% endif %} />
@@ -103,7 +115,8 @@
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
                             </label>
-                            <label class="check-item">
+
+                            <label class="check-item" data-plugin-item data-level="SERVICE">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="auth_log_audit" {% if "auth_log_audit"
                                         in config.plugins %}checked{% endif %} />
@@ -111,7 +124,8 @@
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
                             </label>
-                            <label class="check-item">
+
+                            <label class="check-item" data-plugin-item data-level="SYSTEM">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="sys_health_audit" {%
                                         if "sys_health_audit" in config.plugins %}checked{% endif %} />
@@ -119,7 +133,8 @@
                                 </span>
                                 <span class="tag auth-tag">Auth</span>
                             </label>
-                            <!-- <label class="check-item">
+
+                            <!-- <label class="check-item" data-plugin-item data-level="SERVICE">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="ssh_audit" {% if "ssh_audit" in
                                         config.plugins %}checked{% endif %} />
@@ -128,12 +143,11 @@
                                 <span class="tag auth-tag">Auth</span>
                             </label> -->
                         </div>
-                    </div>
-                    <!-- Non-Auth Plugins Group -->
+                    </div><!-- Non-Auth Plugins Group -->
                     <div class="plugin-group">
                         <div class="plugin-group-header">Non-Auth Plugins (No Credentials)</div>
                         <div class="checkbox-list">
-                            <label class="check-item">
+                            <label class="check-item" data-plugin-item data-level="NETWORK">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="port_banner" {% if "port_banner" in
                                         config.plugins %}checked{% endif %} />
@@ -141,7 +155,8 @@
                                 </span>
                                 <span class="tag">Non-Auth</span>
                             </label>
-                            <label class="check-item">
+
+                            <label class="check-item" data-plugin-item data-level="SERVICE">
                                 <span class="check-left">
                                     <input type="checkbox" name="plugins" value="web_headers" {% if "web_headers" in
                                         config.plugins %}checked{% endif %} />
@@ -197,7 +212,8 @@
                 </div>
                 <div class="kpi-card">
                     <div class="kpi-label">Scan Mode</div>
-                    <div class="kpi-value" style="font-size:16px; color:var(--accent-cyan);">{{ config.scan_mode|upper
+                    <div class="kpi-value" style="font-size:16px; color:var(--accent-cyan);">{{
+                        config.scan_mode|upper
                         }}</div>
                 </div>
             </div>
@@ -212,12 +228,14 @@
                         class="mono" style="color: #94a3b8;">#{{ h.id }} · {{ h.created_at }}</span>
                         <span class="mono" style="color: #38bdf8; font-weight: 600;">{{ h.target }}</span>
                         <span class="tag">{{ h.scan_mode|upper }}</span>
-                        <span>Grade <strong>{{ h.security_grade }}</strong> ({{ h.total_findings }} findings)</span>
+                        <span>Grade <strong>{{ h.security_grade }}</strong> ({{ h.total_findings }}
+                            findings)</span>
                     </a>
                     {% endfor %}
                 </div>
                 {% else %}
-                <div style="font-size: 12px; color: var(--text-secondary);">No saved scans yet. Run a scan to save
+                <div style="font-size: 12px; color: var(--text-secondary);">No saved scans yet. Run a scan to
+                    save
                     history.</div>
                 {% endif %}
             </div>
@@ -229,7 +247,8 @@
                     <div class="finding-header">
                         <div class="finding-title">{{ item.title }}</div>
                         <div class="badges">
-                            <span class="tag {% if item.auth_mode == 'Auth' %}auth-tag{% endif %}">{{ item.auth_mode
+                            <span class="tag {% if item.auth_mode == 'Auth' %}auth-tag{% endif %}">{{
+                                item.auth_mode
                                 }}</span>
                             <span class="sev {{ item.severity|lower }}">{{ item.severity }}</span>
                         </div>
@@ -264,7 +283,8 @@
                         <div style="font-size: 12px; color: var(--text-secondary);">
 
                             <div style="font-size: 12px; color: var(--text-secondary);">
-                                Target: <span class="mono">{{ config.target }}</span> Risk Score: {{ stats.risk_score
+                                Target: <span class="mono">{{ config.target }}</span> Risk Score: {{
+                                stats.risk_score
                                 }}/100
                                 <span id="scanMetaInfo" class="mono" style="margin-left: 8px; color: #38bdf8;"></span>
                             </div>
@@ -681,6 +701,38 @@
                 rawView.scrollIntoView({ behavior: "smooth", block: "start" });
             }
         }
+    </script>
+    <script>
+        (function () {
+            const tabs = document.querySelectorAll(".level-tab-btn");
+            const items = document.querySelectorAll("[data-plugin-item]");
+            const groups = document.querySelectorAll(".plugin-group");
+            if (!tabs.length || !items.length) return;
+
+            function filterByLevel(selectedLevel) {
+                items.forEach((item) => {
+                    const itemLevel = (item.getAttribute("data-level") || "").toUpperCase();
+                    const show = selectedLevel === "ALL" || itemLevel === selectedLevel;
+                    item.style.display = show ? "" : "none";
+                });
+
+                // Level တစ်ခုခု ရွေးထားတဲ့အခါ plugin တစ်ခုမှ မရှိတဲ့ group ကို ခဏ ဖျောက်ထားမယ်
+                groups.forEach((group) => {
+                    const groupItems = group.querySelectorAll("[data-plugin-item]");
+                    const anyVisible = Array.from(groupItems).some((el) => el.style.display !== "none");
+                    group.style.display = anyVisible ? "" : "none";
+                });
+            }
+
+            tabs.forEach((tab) => {
+                tab.addEventListener("click", () => {
+                    tabs.forEach((t) => t.classList.remove("active"));
+                    tab.classList.add("active");
+                    const level = (tab.getAttribute("data-level") || "ALL").toUpperCase();
+                    filterByLevel(level);
+                });
+            });
+        })();
     </script>
 </body>
 
