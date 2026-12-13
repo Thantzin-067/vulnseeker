@@ -5,8 +5,30 @@ from plugins.base_plugin import BasePlugin
 class UfwAuditPlugin(BasePlugin):
     key = "ufw_audit"
     name = "Ubuntu UFW Firewall Audit"
-    description = "Checks UFW firewall status and rules over authenticated SSH."
+    description = "Checks UFW firewall status and rules over authenticated SSH, with iptables fallback."
     auth_required = True
+
+    def _exec(self, client: paramiko.SSHClient, cmd: str, timeout: float) -> str:
+        _, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+        out = stdout.read().decode("utf-8", errors="ignore").strip()
+        err = stderr.read().decode("utf-8", errors="ignore").strip()
+        return out or err
+
+    def _check_iptables_fallback(self, client: paramiko.SSHClient, timeout: float) -> str:
+        cmd = (
+            "(command -v iptables >/dev/null 2>&1 && "
+            "(iptables -S 2>&1  sudo -n iptables -S 2>&1))  "
+            "echo 'iptables_unavailable'"
+        )
+        res = self._exec(client, cmd, timeout=timeout)
+        if not res or "iptables_unavailable" in res or "permission denied" in res.lower() or "not permitted" in res.lower():
+            return "iptables check unavailable without privileges"
+
+        lines = [ln.strip() for ln in res.splitlines() if ln.strip()]
+        policies = [ln for ln in lines if ln.startswith("-P ")]
+        rules = [ln for ln in lines if ln.startswith("-A ")]
+        policy_summary = ", ".join(policies[:3]) if policies else "default"
+        return f"iptables policies: {policy_summary} | active rules: {len(rules)}"
 
     def run(self, target, context):
         auth = context.get("auth", {})
@@ -43,46 +65,62 @@ class UfwAuditPlugin(BasePlugin):
                 allow_agent=False,
             )
 
-            _, stdout, stderr = client.exec_command(
-                "ufw status 2>&1", timeout=timeout)
-            output = stdout.read().decode("utf-8", errors="ignore").strip()
-            err_out = stderr.read().decode("utf-8", errors="ignore").strip()
-            combined = output or err_out
-
+            combined = self._exec(client, "ufw status 2>&1", timeout=timeout)
             lowered = combined.lower()
+
             if "status: active" in lowered:
+                clean_lines = " | ".join(
+                    line.strip() for line in combined.splitlines() if line.strip()
+                )
                 return [
                     {
                         "title": "UFW Firewall Active",
                         "plugin": self.key,
                         "auth_mode": "Auth",
                         "severity": "Info",
-                        "evidence": f"[Auth SSH @ {target}:{port}] {combined.replace(chr(10), ' | ')}",
+                        "evidence": f"[{target}:{port}] UFW is active | {clean_lines}",
                         "remediation": "Review active UFW rules periodically to ensure only required ports are allowed.",
                     }
                 ]
-            elif "status: inactive" in lowered:
+
+            if "status: inactive" in lowered:
                 return [
                     {
                         "title": "UFW Firewall Inactive",
                         "plugin": self.key,
                         "auth_mode": "Auth",
                         "severity": "Medium",
-                        "evidence": f"[Auth SSH @ {target}:{port}] UFW status is inactive.",
-                        "remediation": "Enable and configure UFW (e.g., allow required SSH/service ports, then run 'sudo ufw enable') to reduce network exposure.",
+                        "evidence": f"[{target}:{port}] UFW is installed but inactive.",
+                        "remediation": "Enable and configure UFW (allow required SSH/service ports, then run 'sudo ufw enable') to reduce network exposure.",
                     }
                 ]
-            else:
+            if "not found" in lowered or "no such file" in lowered:
+                fallback_info = self._check_iptables_fallback(
+                    client, timeout=timeout)
                 return [
                     {
-                        "title": "UFW Audit Output",
+                        "title": "UFW Not Installed on Target",
                         "plugin": self.key,
                         "auth_mode": "Auth",
                         "severity": "Low",
-                        "evidence": f"[Auth SSH @ {target}:{port}] {combined or 'No output returned'}",
-                        "remediation": "Verify whether ufw is installed and accessible for the target user.",
+                        "evidence": f"[{target}:{port}] UFW utility is not installed | Fallback ({fallback_info})",
+                        "remediation": "Install/enable UFW or verify host firewall rules (iptables/nftables) to restrict unnecessary ports.",
                     }
                 ]
+
+            clean_err = " | ".join(
+                line.strip() for line in combined.splitlines() if line.strip()
+            )
+            return [
+                {
+                    "title": "UFW Status Check Indeterminate",
+                    "plugin": self.key,
+                    "auth_mode": "Auth",
+                    "severity": "Low",
+                    "evidence": f"[{target}:{port}] {clean_err or 'No output returned'}",
+                    "remediation": "Verify whether UFW is installed and accessible for the target user.",
+                }
+            ]
 
         except Exception as exc:
             return [
