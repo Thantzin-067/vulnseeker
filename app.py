@@ -1,4 +1,5 @@
 import csv
+import html
 import io
 import ipaddress
 import json
@@ -258,12 +259,18 @@ def view_history(scan_id):
     except Exception:
         findings = []
 
+    used_plugins = []
+    for f in findings:
+        p_key = (f.get("plugin") or "").strip()
+        if p_key and p_key not in used_plugins:
+            used_plugins.append(p_key)
+
     config = {
         "target": row["target"],
         "scan_mode": row["scan_mode"],
         "ssh_user": "labadmin",
         "ssh_port": 22,
-        "plugins": ["port_banner", "web_headers"],
+        "plugins": used_plugins if used_plugins else ["port_banner", "web_headers"],
     }
     risk_score = int(row["risk_score"])
     grade, risk_label = build_risk_label(risk_score)
@@ -332,6 +339,102 @@ def export_csv():
         output.getvalue(),
         mimetype="text/csv",
         headers={"Content-Disposition": "attachment; filename=vulnseeker_report.csv"},
+    )
+
+
+@app.route("/export/html")
+def export_html():
+    findings = last_scan_data.get("findings", [])
+    stats = {
+        "total": len(findings),
+        "high": sum(1 for f in findings if f.get("severity") == "High"),
+        "medium": sum(1 for f in findings if f.get("severity") == "Medium"),
+        "low": sum(1 for f in findings if f.get("severity") == "Low"),
+        "info": sum(1 for f in findings if f.get("severity") == "Info"),
+    }
+    risk_score = min(
+        100,
+        stats["high"] * 30
+        + stats["medium"] * 15
+        + stats["low"] * 5
+        + stats["info"] * 2,
+    )
+    grade, risk_label = build_risk_label(risk_score)
+    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    esc = html.escape
+
+    rows_html = []
+    for f in findings:
+        rows_html.append(
+            "<tr>"
+            f"<td>{esc(str(f.get('target', last_scan_data['target'])))}</td>"
+            f"<td><strong>{esc(str(f.get('title', '')))}</strong></td>"
+            f"<td>{esc(str(f.get('plugin', '')))}</td>"
+            f"<td>{esc(str(f.get('severity', '')))}</td>"
+            f"<td><pre style='white-space:pre-wrap;margin:0;'>{esc(str(f.get('evidence', '')))}</pre></td>"
+            f"<td>{esc(str(f.get('remediation', '')))}</td>"
+            "</tr>"
+        )
+
+    body_rows = "\n".join(rows_html) if rows_html else (
+        "<tr><td colspan='6' style='text-align:center;'>No findings available.</td></tr>"
+    )
+
+    html_doc = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VulnSeeker Security Report</title>
+<style>
+  body {{ font-family: Arial, sans-serif; margin: 24px; color: #0f172a; }}
+  h1 {{ margin-bottom: 4px; }}
+  .meta {{ color: #475569; font-size: 13px; margin-bottom: 16px; }}
+  .summary {{ display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }}
+  .card {{ border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px; min-width: 120px; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  th, td {{ border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: top; }}
+  th {{ background: #f1f5f9; }}
+  @media print {{ .no-print {{ display: none; }} }}
+</style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:12px;">
+    <button onclick="window.print()">Print / Save as PDF</button>
+  </div>
+  <h1>VulnSeeker Assessment Report</h1>
+  <div class="meta">
+    <strong>Target:</strong> {esc(str(last_scan_data["target"]))} |
+    <strong>Mode:</strong> {esc(str(last_scan_data["scan_mode"]))} |
+    <strong>Generated:</strong> {esc(generated_at)}
+  </div>
+  <div class="summary">
+    <div class="card"><div>Risk Score</div><strong>{risk_score}/100 (Grade {esc(grade)})</strong><div>{esc(risk_label)}</div></div>
+    <div class="card"><div>Total Findings</div><strong>{stats["total"]}</strong></div>
+    <div class="card"><div>High / Medium</div><strong>{stats["high"]} / {stats["medium"]}</strong></div>
+    <div class="card"><div>Low / Info</div><strong>{stats["low"]} / {stats["info"]}</strong></div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Target</th>
+        <th>Finding</th>
+        <th>Plugin</th>
+        <th>Severity</th>
+        <th>Evidence</th>
+        <th>Remediation</th>
+      </tr>
+    </thead>
+    <tbody>
+      {body_rows}
+    </tbody>
+  </table>
+</body>
+</html>"""
+
+    return Response(
+        html_doc,
+        mimetype="text/html",
+        headers={"Content-Disposition": "inline; filename=vulnseeker_report.html"},
     )
 
 

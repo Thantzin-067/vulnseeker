@@ -59,6 +59,22 @@
         }).join("");
     }
 
+    function renderScoringFormulaNote() {
+        const sevContainer = document.getElementById("severityChartContainer");
+        if (!sevContainer || document.getElementById("scoringFormulaNote")) return;
+
+        const note = document.createElement("div");
+        note.id = "scoringFormulaNote";
+        note.className = "advice-note-muted";
+        note.style.marginTop = "10px";
+        note.style.fontSize = "12px";
+        note.innerHTML =
+            "<strong>Risk Score & Grade Logic:</strong> " +
+            "High (+30), Medium (+15), Low (+5), Info (+2) — max 100. " +
+            "Grade A: 0 | B: 1–25 | C: 26–60 | D: 61–100.";
+        sevContainer.parentElement.appendChild(note);
+    }
+
     function needsFix(item) {
         const sev = String((item && item.severity) || "").toLowerCase();
         const title = String((item && item.title) || "").toUpperCase();
@@ -85,6 +101,12 @@
 
     function getMyanmarNote(it) {
         const text = (String((it && it.title) || "") + " " + String((it && it.evidence) || "")).toLowerCase();
+        if (text.indexOf("3306") !== -1 || text.indexOf("mysql") !== -1 || text.indexOf("mariadb") !== -1) {
+            return "MySQL / MariaDB port (3306) က network ထဲမှာ ပွင့်နေလို့ ပြင်ပက ဝင်စမ်း/တိုက်ခိုက်နိုင်ခြေ ရှိသည်။";
+        }
+        if (text.indexOf("5432") !== -1 || text.indexOf("postgres") !== -1) {
+            return "PostgreSQL database port (5432) က network ထဲမှာ ပွင့်နေလို့ firewall နဲ့ access control စစ်သင့်သည်။";
+        }
         if (text.indexOf("password") !== -1 || text.indexOf("login.defs") !== -1) {
             return "Password သက်တမ်းနဲ့ အရှည်စည်းကမ်း အားနည်းနေလို့ ခိုင်မာအောင် ပြင်သင့်သည်။";
         }
@@ -108,6 +130,7 @@
         const text = String(
             ((item && item.title) || "") + " " +
             ((item && item.plugin) || "") + " " +
+            ((item && item.evidence) || "") + " " +
             ((item && item.detail) || "")
         ).toLowerCase();
 
@@ -119,21 +142,23 @@
             "139": "NetBIOS / SMB File/printer sharing ဝန်ဆောင်မှု ဖြစ်ပြီး open share နဲ့ version vulnerability စစ်ပါ။",
             "443": "HTTPS (Secure Web) TLS/SSL encrypted web ဖြစ်ပြီး certificate နဲ့ security headers တွေကို စစ်ပါ။",
             "445": "SMB Windows/Samba share ဝန်ဆောင်မှု ဖြစ်ပြီး SMBv1 / null session / share permission တွေ စစ်ပါ။",
-            "3306": "MySQL Database Database port ဖြစ်ပြီး network ထဲမှာ open ဖြစ်နေရင် access control နဲ့ config စစ်ပါ။"
+            "3306": "MySQL / MariaDB Database port ဖြစ်ပြီး network ထဲမှာ open ဖြစ်နေရင် firewall rule နဲ့ bind-address / auth config စစ်ပါ။",
+            "5432": "PostgreSQL Database port ဖြစ်ပြီး network ထဲမှာ open ဖြစ်နေရင် firewall rule နဲ့ listen_addresses / auth config ကို စစ်ပါ။"
         };
 
         if (portVal && serviceMap[portVal]) {
             return serviceMap[portVal];
         }
 
-        if (text.includes("21") || text.includes("ftp")) return serviceMap["21"];
-        if (text.includes("22") || text.includes("ssh")) return serviceMap["22"];
-        if (text.includes("23") || text.includes("telnet")) return serviceMap["23"];
-        if (text.includes("445") || text.includes("smb") || text.includes("samba")) return serviceMap["445"];
-        if (text.includes("139") || text.includes("netbios")) return serviceMap["139"];
-        if (text.includes("443") || text.includes("https")) return serviceMap["443"];
-        if (text.includes("80") || text.includes("http")) return serviceMap["80"];
-        if (text.includes("3306") || text.includes("mysql")) return serviceMap["3306"];
+        if (text.indexOf("21") !== -1 || text.indexOf("ftp") !== -1) return serviceMap["21"];
+        if (text.indexOf("22") !== -1 || text.indexOf("ssh") !== -1) return serviceMap["22"];
+        if (text.indexOf("23") !== -1 || text.indexOf("telnet") !== -1) return serviceMap["23"];
+        if (text.indexOf("445") !== -1 || text.indexOf("smb") !== -1 || text.indexOf("samba") !== -1) return serviceMap["445"];
+        if (text.indexOf("139") !== -1 || text.indexOf("netbios") !== -1) return serviceMap["139"];
+        if (text.indexOf("443") !== -1 || text.indexOf("https") !== -1) return serviceMap["443"];
+        if (text.indexOf("5432") !== -1 || text.indexOf("postgres") !== -1) return serviceMap["5432"];
+        if (text.indexOf("80") !== -1 || text.indexOf("http") !== -1) return serviceMap["80"];
+        if (text.indexOf("3306") !== -1 || text.indexOf("mysql") !== -1 || text.indexOf("mariadb") !== -1) return serviceMap["3306"];
 
         return null;
     }
@@ -163,41 +188,52 @@
             scanMode = String(card.getAttribute("data-scan-mode") || "NON-AUTH").toUpperCase();
         }
 
-        const authOnlyPlugins = ["ssh_audit", "auth_log_audit", "password_policy", "pkg_advisory", "system_health"];
+        const authOnlyPlugins = ["ssh_audit", "auth_log_audit", "password_policy", "pkg_advisory", "system_health", "ufw_audit"];
+        const reportedList = [];
         const skippedList = [];
-        const zeroOrFailedList = [];
+        const zeroFindingList = [];
 
         selectedPlugins.forEach((pName) => {
             const count = (pluginCounts && pluginCounts[pName]) || 0;
             const isAuthPlugin = authOnlyPlugins.indexOf(pName) !== -1;
 
-            if (scanMode === "NON-AUTH" && isAuthPlugin && count === 0) {
-                skippedList.push(pName + " (NON-AUTH mode ဖြစ်လို့ ကျော်ထား/မစစ်ရသေး)");
-            } else if (count === 0) {
-                zeroOrFailedList.push(pName + " (Finding မထွက် - 0 findings / check skip or fail)");
+            if (count > 0) {
+                reportedList.push(pName + " (" + count + " finding(s))");
+            } else if (scanMode === "NON-AUTH" && isAuthPlugin) {
+                skippedList.push(pName + " (NON-AUTH mode ဖြစ်လို့ မစစ်ရသေး)");
+            } else {
+                zeroFindingList.push(pName + " (0 findings / check skip or no match)");
             }
         });
 
         let html = "";
 
-        if (zeroOrFailedList.length > 0) {
-            html += "<div class='advice-note-warn'><strong>Unconfirmed / Zero-Finding / Possible Failed Plugins:</strong><ul>";
-            zeroOrFailedList.forEach((item) => {
+        if (reportedList.length > 0) {
+            html += "<div class='advice-note-ok'><strong>Reported Plugins (" + reportedList.length + "):</strong><ul>";
+            reportedList.forEach((item) => {
+                html += "<li><span class='mono'>" + escapeHtml(item) + "</span></li>";
+            });
+            html += "</ul></div>";
+        }
+
+        if (zeroFindingList.length > 0) {
+            html += "<div class='advice-note-warn'><strong>Zero-Finding / Unconfirmed Plugins (" + zeroFindingList.length + "):</strong><ul>";
+            zeroFindingList.forEach((item) => {
                 html += "<li><span class='mono'>" + escapeHtml(item) + "</span></li>";
             });
             html += "</ul></div>";
         }
 
         if (skippedList.length > 0) {
-            html += "<div class='advice-note-muted'><strong>Skipped Plugins:</strong><ul>";
+            html += "<div class='advice-note-muted'><strong>Skipped Plugins (" + skippedList.length + "):</strong><ul>";
             skippedList.forEach((item) => {
                 html += "<li><span class='mono'>" + escapeHtml(item) + "</span></li>";
             });
             html += "</ul></div>";
         }
 
-        if (zeroOrFailedList.length === 0 && skippedList.length === 0) {
-            html += "<div class='advice-note-ok'>Active plugins completed with findings (" + selectedPlugins.length + " plugin(s) reported).</div>";
+        if (!html) {
+            html = "<div class='advice-note-muted'>No plugin execution data available.</div>";
         }
 
         box.innerHTML = html;
@@ -247,6 +283,7 @@
             },
             "#38bdf8"
         );
+        renderScoringFormulaNote();
 
         renderBarChart(
             "pluginChartContainer",

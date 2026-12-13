@@ -741,3 +741,46 @@ select:focus {
     color: #ffffff;
     border-color: var(--accent-cyan);
 }
+
+.cmd-highlight-box {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg-input);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.cmd-code-text {
+    font-size: 12px;
+    color: #7dd3fc;
+    word-break: break-all;
+}
+
+.btn-copy-cmd {
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--accent-cyan);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+}
+
+.btn-copy-cmd:hover {
+    background: #0284c7;
+    color: #ffffff;
+}
+
+.btn-copy-cmd.copied {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: #34d399;
+    color: #34d399;
+}

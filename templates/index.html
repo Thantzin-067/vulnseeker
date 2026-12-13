@@ -148,6 +148,14 @@
                                 </span>
                                 <span class="tag">Non-Auth</span>
                             </label>
+                            <label class="check-item" data-plugin-item data-level="SERVICE">
+                                <span class="check-left">
+                                    <input type="checkbox" name="plugins" value="db_audit" {% if "db_audit" in
+                                        config.plugins %}checked{% endif %} />
+                                    Database Service &amp; Exposure Check
+                                </span>
+                                <span class="tag">Non-Auth</span>
+                            </label>
 
                             <label class="check-item" data-plugin-item data-level="SERVICE">
                                 <span class="check-left">
