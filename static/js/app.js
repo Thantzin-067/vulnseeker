@@ -75,28 +75,58 @@
         sevContainer.parentElement.appendChild(note);
     }
 
-    function needsFix(item) {
-        const sev = String((item && item.severity) || "").toLowerCase();
+    function getPriorityInfo(item) {
+        const sev = String((item && item.severity) || "Info").toLowerCase();
         const title = String((item && item.title) || "").toUpperCase();
         const evidence = String((item && item.evidence) || "").toUpperCase();
+        const combined = title + " " + evidence;
 
-        if (sev === "high" || sev === "medium") return true;
-        if (
-            title.indexOf("OUTDATED") !== -1 ||
-            title.indexOf("INACTIVE") !== -1 ||
-            title.indexOf("FAILED") !== -1 ||
-            title.indexOf("MISSING") !== -1
-        ) {
-            return true;
+        const hasExternalExposure =
+            combined.indexOf("EXTERNAL") !== -1 ||
+            combined.indexOf("0.0.0.0") !== -1 ||
+            combined.indexOf("OPEN") !== -1 ||
+            combined.indexOf("3306") !== -1 ||
+            combined.indexOf("5432") !== -1 ||
+            combined.indexOf("21") !== -1 ||
+            combined.indexOf("23") !== -1 ||
+            combined.indexOf("445") !== -1;
+
+        if (sev === "high" || (sev === "medium" && hasExternalExposure)) {
+            return {
+                rank: 1,
+                code: "P1",
+                label: "P1 — Fix First",
+                badgeClass: "advice-note-warn"
+            };
         }
+
         if (
-            evidence.indexOf("OUTDATED") !== -1 ||
-            evidence.indexOf("INACTIVE") !== -1 ||
-            evidence.indexOf("WEAKNESSES") !== -1
+            sev === "medium" ||
+            sev === "low" ||
+            combined.indexOf("OUTDATED") !== -1 ||
+            combined.indexOf("INACTIVE") !== -1 ||
+            combined.indexOf("FAILED") !== -1 ||
+            combined.indexOf("MISSING") !== -1 ||
+            combined.indexOf("WEAKNESSES") !== -1
         ) {
-            return true;
+            return {
+                rank: 2,
+                code: "P2",
+                label: "P2 — Fix Soon",
+                badgeClass: "advice-note-rem"
+            };
         }
-        return false;
+
+        return {
+            rank: 3,
+            code: "P3",
+            label: "P3 — Monitor",
+            badgeClass: "advice-note-muted"
+        };
+    }
+
+    function needsFix(item) {
+        return getPriorityInfo(item).rank <= 2;
     }
 
     function getMyanmarNote(it) {
@@ -270,6 +300,8 @@
             }
         });
 
+        fixItems.sort((a, b) => getPriorityInfo(a).rank - getPriorityInfo(b).rank);
+
         renderPluginStatus(findings, pluginCounts);
 
         renderBarChart(
@@ -298,6 +330,7 @@
         if (fixList) {
             if (fixItems.length) {
                 fixList.innerHTML = fixItems.map((it) => {
+                    const prio = getPriorityInfo(it);
                     const serviceNote = getServiceQuickNote(it);
                     const serviceHtml = serviceNote
                         ? '<br/><span class="advice-note-svc">ဝန်ဆောင်မှု (Service): ' + escapeHtml(serviceNote) + '</span>'
@@ -305,6 +338,7 @@
 
                     return (
                         '<li class="advice-item">' +
+                        '<span class="' + prio.badgeClass + '"><strong>[' + escapeHtml(prio.label) + ']</strong></span> ' +
                         '<strong>' + escapeHtml(it.title) + '</strong><br/>' +
                         '<span class="advice-note-warn">အဓိပ္ပာယ်: ' + escapeHtml(getMyanmarNote(it)) + '</span>' +
                         serviceHtml + '<br/>' +
@@ -313,7 +347,7 @@
                     );
                 }).join("");
             } else {
-                fixList.innerHTML = '<li class="advice-item advice-note-muted">အခုလောလောဆယ် ချက်ချင်းပြင်ရန် လိုအပ်သော High/Medium ပြဿနာ မတွေ့ရှိပါ။</li>';
+                fixList.innerHTML = '<li class="advice-item advice-note-muted">အခုလောလောဆယ် ချက်ချင်းပြင်ရန် လိုအပ်သော P1/P2 ပြဿနာ မတွေ့ရှိပါ။</li>';
             }
         }
 

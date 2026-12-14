@@ -150,6 +150,93 @@ def build_risk_label(risk_score):
     return "D", "High Risk"
 
 
+def _get_priority_rank(finding: dict) -> int:
+    sev = str((finding or {}).get("severity") or "Info").strip().lower()
+    combined = (
+        str((finding or {}).get("title") or "")
+        + " "
+        + str((finding or {}).get("evidence") or "")
+    ).upper()
+
+    high_risk_exposure = any(
+        token in combined
+        for token in ("EXTERNAL", "0.0.0.0", "OPEN", "3306", "5432", "21", "23", "445")
+    )
+    if sev == "high" or (sev == "medium" and high_risk_exposure):
+        return 1
+
+    actionable_tokens = ("OUTDATED", "INACTIVE", "FAILED",
+                         "MISSING", "WEAKNESSES")
+    if sev in ("medium", "low") or any(tok in combined for tok in actionable_tokens):
+        return 2
+
+    return 3
+
+
+def build_executive_summary_html(
+    target: str,
+    scan_mode: str,
+    risk_score: int,
+    grade: str,
+    risk_label: str,
+    findings: list[dict],
+) -> str:
+    items = findings or []
+    ranked = sorted(
+        items,
+        key=lambda f: (_get_priority_rank(f), str(
+            (f or {}).get("title") or "")),
+    )
+
+    p1_count = sum(1 for f in ranked if _get_priority_rank(f) == 1)
+    p2_count = sum(1 for f in ranked if _get_priority_rank(f) == 2)
+
+    if p1_count > 0 or int(risk_score or 0) >= 61:
+        posture_note = (
+            "High-risk exposure သို့မဟုတ် အရေးကြီး ပြဿနာ တွေ့ရှိထားသဖြင့် "
+            "exposed service/port နှင့် critical findings များကို ဦးစားပေး ပြင်ဆင်သင့်သည်။"
+        )
+    elif p2_count > 0 or int(risk_score or 0) > 0:
+        posture_note = (
+            "Host configuration၊ service status သို့မဟုတ် package update လိုအပ်ချက်များ ရှိနေသဖြင့် "
+            "hardening နှင့် patching ကို ဆက်လက် လုပ်ဆောင်သင့်သည်။"
+        )
+    else:
+        posture_note = (
+            "ချက်ချင်း ပြင်ဆင်ရန် လိုအပ်သော ပြဿနာ မတွေ့ရှိဘဲ baseline အခြေအနေ ကောင်းမွန်သည်။"
+        )
+
+    top_actions = [f for f in ranked if _get_priority_rank(f) in (1, 2)][:3]
+    if top_actions:
+        actions_html = "".join(
+            f"<li><strong>[P{_get_priority_rank(f)}] {html.escape(str(f.get('title') or 'Finding'))}:</strong> "
+            f"{html.escape(str(f.get('remediation') or 'Review finding and apply recommended fix.'))}</li>"
+            for f in top_actions
+        )
+    else:
+        actions_html = "<li>ချက်ချင်း လုပ်ဆောင်ရန် လိုအပ်သော action item မရှိပါ။</li>"
+
+    return f"""
+    <section style="border:1px solid #cbd5e1; border-radius:8px; padding:14px 16px; margin-bottom:18px; background:#f8fafc;">
+      <h2 style="margin:0 0 8px 0; font-size:17px;">Executive Summary &amp; Posture Verdict</h2>
+      <div style="font-size:13px; margin-bottom:8px;">
+        <strong>Target:</strong> {html.escape(str(target or 'N/A'))} &nbsp;|&nbsp;
+        <strong>Mode:</strong> {html.escape(str(scan_mode or 'N/A').upper())} &nbsp;|&nbsp;
+        <strong>Risk Score:</strong> {html.escape(str(risk_score))}/100 (Grade {html.escape(str(grade))}) &mdash; {html.escape(str(risk_label))}
+      </div>
+      <div style="font-size:13px; margin-bottom:8px;">
+        <strong>Overall Posture:</strong> {posture_note}
+      </div>
+      <div style="font-size:13px;">
+        <strong>Top Action Items:</strong>
+        <ul style="margin:4px 0 0 18px;">
+          {actions_html}
+        </ul>
+      </div>
+    </section>
+    """
+
+
 @app.route("/", methods=["GET", "POST"])
 def index():
     config = {
@@ -363,6 +450,15 @@ def export_html():
     generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     esc = html.escape
 
+    exec_summary_html = build_executive_summary_html(
+        target=last_scan_data["target"],
+        scan_mode=last_scan_data["scan_mode"],
+        risk_score=risk_score,
+        grade=grade,
+        risk_label=risk_label,
+        findings=findings,
+    )
+
     rows_html = []
     for f in findings:
         rows_html.append(
@@ -407,6 +503,7 @@ def export_html():
     <strong>Mode:</strong> {esc(str(last_scan_data["scan_mode"]))} |
     <strong>Generated:</strong> {esc(generated_at)}
   </div>
+  {exec_summary_html}
   <div class="summary">
     <div class="card"><div>Risk Score</div><strong>{risk_score}/100 (Grade {esc(grade)})</strong><div>{esc(risk_label)}</div></div>
     <div class="card"><div>Total Findings</div><strong>{stats["total"]}</strong></div>
