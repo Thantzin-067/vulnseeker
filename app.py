@@ -21,6 +21,7 @@ last_scan_data = {
     "target": "10.10.10.7",
     "scan_mode": "non-auth",
     "findings": [],
+    "scan_diff": None,
 }
 
 
@@ -150,6 +151,70 @@ def build_risk_label(risk_score):
     return "D", "High Risk"
 
 
+def _finding_fingerprint(finding: dict) -> str:
+    target = str((finding or {}).get("target") or "").strip().lower()
+    plugin = str((finding or {}).get("plugin") or "").strip().lower()
+    title = str((finding or {}).get("title") or "").strip().lower()
+    return f"{target}|{plugin}|{title}"
+
+
+def compute_scan_diff(target: str, current_findings: list[dict], exclude_scan_id: int | None = None) -> dict:
+    init_history_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        if exclude_scan_id is not None:
+            row = conn.execute(
+                """
+                SELECT id, created_at, risk_score, security_grade, findings_json
+                FROM scans
+                WHERE target = ? AND id < ?
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (target, exclude_scan_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT id, created_at, risk_score, security_grade, findings_json
+                FROM scans
+                WHERE target = ?
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (target,),
+            ).fetchone()
+
+    if not row:
+        return {
+            "has_previous": False,
+            "previous_scan_id": None,
+            "previous_created_at": None,
+            "previous_risk_score": None,
+            "new_count": len(current_findings or []),
+            "resolved_count": 0,
+            "unchanged_count": 0,
+        }
+
+    try:
+        prev_findings = json.loads(row["findings_json"] or "[]")
+    except Exception:
+        prev_findings = []
+
+    curr_keys = {_finding_fingerprint(f) for f in (current_findings or [])}
+    prev_keys = {_finding_fingerprint(f) for f in prev_findings}
+
+    return {
+        "has_previous": True,
+        "previous_scan_id": row["id"],
+        "previous_created_at": row["created_at"],
+        "previous_risk_score": int(row["risk_score"]),
+        "new_count": len(curr_keys - prev_keys),
+        "resolved_count": len(prev_keys - curr_keys),
+        "unchanged_count": len(curr_keys & prev_keys),
+    }
+
+
 def _get_priority_rank(finding: dict) -> int:
     sev = str((finding or {}).get("severity") or "Info").strip().lower()
     combined = (
@@ -180,6 +245,7 @@ def build_executive_summary_html(
     grade: str,
     risk_label: str,
     findings: list[dict],
+    scan_diff: dict | None = None,
 ) -> str:
     items = findings or []
     ranked = sorted(
@@ -206,6 +272,17 @@ def build_executive_summary_html(
             "ချက်ချင်း ပြင်ဆင်ရန် လိုအပ်သော ပြဿနာ မတွေ့ရှိဘဲ baseline အခြေအနေ ကောင်းမွန်သည်။"
         )
 
+    diff_html = ""
+    if scan_diff and scan_diff.get("has_previous"):
+        diff_html = (
+            f"<div style='font-size:13px; margin-bottom:8px;'>"
+            f"<strong>Delta vs Previous Scan (#{scan_diff['previous_scan_id']} · {html.escape(str(scan_diff['previous_created_at']))}):</strong> "
+            f"<span style='color:#b91c1c;'>New: {scan_diff['new_count']}</span> &nbsp;|&nbsp; "
+            f"<span style='color:#15803d;'>Resolved: {scan_diff['resolved_count']}</span> &nbsp;|&nbsp; "
+            f"<span>Unchanged: {scan_diff['unchanged_count']}</span>"
+            f"</div>"
+        )
+
     top_actions = [f for f in ranked if _get_priority_rank(f) in (1, 2)][:3]
     if top_actions:
         actions_html = "".join(
@@ -227,6 +304,7 @@ def build_executive_summary_html(
       <div style="font-size:13px; margin-bottom:8px;">
         <strong>Overall Posture:</strong> {posture_note}
       </div>
+      {diff_html}
       <div style="font-size:13px;">
         <strong>Top Action Items:</strong>
         <ul style="margin:4px 0 0 18px;">
@@ -249,12 +327,18 @@ def index():
 
     findings = []
     validation_errors = []
+    scan_diff = None
 
     if request.method == "POST":
         config["target"] = request.form.get("target", "10.10.10.7").strip()
         config["scan_mode"] = request.form.get("scan_mode", "non-auth")
         config["ssh_user"] = request.form.get("ssh_user", "").strip()
-        config["ssh_port"] = int(request.form.get("ssh_port") or 22)
+        try:
+            config["ssh_port"] = int(request.form.get("ssh_port") or 22)
+        except ValueError:
+            config["ssh_port"] = 22
+            validation_errors.append("Invalid SSH port; defaulted to 22.")
+
         selected_plugins = request.form.getlist("plugins")
         config["plugins"] = selected_plugins
 
@@ -293,35 +377,47 @@ def index():
                 all_findings.append(item_copy)
 
         findings = all_findings
-        last_scan_data["target"] = ", ".join(
-            targets) if targets else config["target"]
+        normalized_target = ", ".join(targets) if targets else config["target"]
+        last_scan_data["target"] = normalized_target
         last_scan_data["scan_mode"] = config["scan_mode"]
         last_scan_data["findings"] = findings
 
-    stats = {
-        "total": len(findings),
-        "high": sum(1 for f in findings if f.get("severity") == "High"),
-        "medium": sum(1 for f in findings if f.get("severity") == "Medium"),
-        "low": sum(1 for f in findings if f.get("severity") == "Low"),
-        "info": sum(1 for f in findings if f.get("severity") == "Info"),
-    }
+        stats = {
+            "total": len(findings),
+            "high": sum(1 for f in findings if f.get("severity") == "High"),
+            "medium": sum(1 for f in findings if f.get("severity") == "Medium"),
+            "low": sum(1 for f in findings if f.get("severity") == "Low"),
+            "info": sum(1 for f in findings if f.get("severity") == "Info"),
+        }
+        risk_score = min(
+            100,
+            stats["high"] * 30
+            + stats["medium"] * 15
+            + stats["low"] * 5
+            + stats["info"] * 2,
+        )
+        security_grade, risk_label = build_risk_label(risk_score)
+        stats["risk_score"] = risk_score
+        stats["security_grade"] = security_grade
+        stats["risk_label"] = risk_label
 
-    risk_score = min(
-        100,
-        stats["high"] * 30
-        + stats["medium"] * 15
-        + stats["low"] * 5
-        + stats["info"] * 2,
-    )
-    security_grade, risk_label = build_risk_label(risk_score)
+        scan_diff = compute_scan_diff(normalized_target, findings)
+        last_scan_data["scan_diff"] = scan_diff
 
-    stats["risk_score"] = risk_score
-    stats["security_grade"] = security_grade
-    stats["risk_label"] = risk_label
-
-    if request.method == "POST" and findings:
-        save_scan_history(config["target"],
-                          config["scan_mode"], stats, findings)
+        if findings:
+            save_scan_history(normalized_target,
+                              config["scan_mode"], stats, findings)
+    else:
+        stats = {
+            "total": 0,
+            "high": 0,
+            "medium": 0,
+            "low": 0,
+            "info": 0,
+            "risk_score": 0,
+            "security_grade": "A",
+            "risk_label": "Low Risk",
+        }
 
     history_list = get_recent_scans(limit=10)
     return render_template(
@@ -329,6 +425,7 @@ def index():
         config=config,
         findings=findings,
         stats=stats,
+        scan_diff=scan_diff,
         history_list=history_list,
         active_history_id=None,
         validation_errors=validation_errors,
@@ -372,9 +469,13 @@ def view_history(scan_id):
         "risk_label": risk_label,
     }
 
+    scan_diff = compute_scan_diff(
+        row["target"], findings, exclude_scan_id=row["id"])
+
     last_scan_data["target"] = row["target"]
     last_scan_data["scan_mode"] = row["scan_mode"]
     last_scan_data["findings"] = findings
+    last_scan_data["scan_diff"] = scan_diff
 
     history_list = get_recent_scans(limit=10)
     return render_template(
@@ -382,6 +483,7 @@ def view_history(scan_id):
         config=config,
         findings=findings,
         stats=stats,
+        scan_diff=scan_diff,
         history_list=history_list,
         active_history_id=row["id"],
         validation_errors=[],
@@ -393,6 +495,7 @@ def export_json():
     payload = {
         "target": last_scan_data["target"],
         "scan_mode": last_scan_data["scan_mode"],
+        "scan_diff": last_scan_data.get("scan_diff"),
         "total_findings": len(last_scan_data["findings"]),
         "findings": last_scan_data["findings"],
     }
@@ -457,6 +560,7 @@ def export_html():
         grade=grade,
         risk_label=risk_label,
         findings=findings,
+        scan_diff=last_scan_data.get("scan_diff"),
     )
 
     rows_html = []

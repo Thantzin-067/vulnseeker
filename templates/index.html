@@ -178,6 +178,7 @@
             <div class="panel-title">
                 <span>Assessment Findings</span>
                 <div class="panel-actions">
+                    <a href="/export/html" target="_blank" class="btn-export">Export HTML</a>
                     <a href="/export/json" class="btn-export">Export JSON</a>
                     <a href="/export/csv" class="btn-export">Export CSV</a>
                     <span class="mono target-label">Target: {{ config.target }}</span>
@@ -216,6 +217,18 @@
                     <div class="kpi-value kpi-mode">{{ config.scan_mode|upper }}</div>
                 </div>
             </div>
+
+            {% if scan_diff and scan_diff.has_previous %}
+            <div class="chart-card"
+                style="margin-bottom:14px; padding:10px 14px; display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
+                <strong>Scan Delta (vs #{{ scan_diff.previous_scan_id }}):</strong>
+                <span style="color:#f87171;">New: <strong>{{ scan_diff.new_count }}</strong></span>
+                <span style="color:#4ade80;">Resolved: <strong>{{ scan_diff.resolved_count }}</strong></span>
+                <span>Unchanged: <strong>{{ scan_diff.unchanged_count }}</strong></span>
+                <span class="mono" style="margin-left:auto; font-size:12px; opacity:0.8;">Prev Risk: {{
+                    scan_diff.previous_risk_score }}/100</span>
+            </div>
+            {% endif %}
 
             <!-- Recent Scan History -->
             <div class="chart-card history-card">
