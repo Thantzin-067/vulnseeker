@@ -17,7 +17,10 @@
                 <span>Modular Vulnerability &amp; Configuration Assessment Dashboard</span>
             </div>
         </div>
-        <div class="status-pill">Lab Scope: Ready</div>
+        <div class="topbar-right">
+            <span class="offline-pill">Offline Ready</span>
+            <div class="status-pill">Lab Scope: Ready</div>
+        </div>
     </header>
 
     <main class="container">
@@ -66,9 +69,14 @@
                 </div>
 
                 <div class="form-group">
-                    <label>Specific Plugins / Checks</label>
+                    <div class="label-row">
+                        <label>Specific Plugins / Checks</label>
+                        <div class="mini-actions">
+                            <button type="button" class="mini-btn" id="selectAllPluginsBtn">All</button>
+                            <button type="button" class="mini-btn" id="clearPluginsBtn">Clear</button>
+                        </div>
+                    </div>
 
-                    <!-- Level Filter Tabs -->
                     <div class="plugin-level-tabs" role="tablist" aria-label="Plugin level filter">
                         <button type="button" class="level-tab-btn active" data-level="ALL">All</button>
                         <button type="button" class="level-tab-btn" data-level="NETWORK">Network Level</button>
@@ -76,7 +84,6 @@
                         <button type="button" class="level-tab-btn" data-level="SYSTEM">System Level</button>
                     </div>
 
-                    <!-- Auth Plugins Group -->
                     <div class="plugin-group">
                         <div class="plugin-group-header">Auth Plugins (SSH Required)</div>
                         <div class="checkbox-list">
@@ -136,7 +143,6 @@
                         </div>
                     </div>
 
-                    <!-- Non-Auth Plugins Group -->
                     <div class="plugin-group">
                         <div class="plugin-group-header">Non-Auth Plugins (No Credentials)</div>
                         <div class="checkbox-list">
@@ -219,16 +225,32 @@
             </div>
 
             {% if scan_diff and scan_diff.has_previous %}
-            <div class="chart-card"
-                style="margin-bottom:14px; padding:10px 14px; display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
+            <div class="delta-banner">
                 <strong>Scan Delta (vs #{{ scan_diff.previous_scan_id }}):</strong>
-                <span style="color:#f87171;">New: <strong>{{ scan_diff.new_count }}</strong></span>
-                <span style="color:#4ade80;">Resolved: <strong>{{ scan_diff.resolved_count }}</strong></span>
+                <span class="delta-new">New: <strong>{{ scan_diff.new_count }}</strong></span>
+                <span class="delta-resolved">Resolved: <strong>{{ scan_diff.resolved_count }}</strong></span>
                 <span>Unchanged: <strong>{{ scan_diff.unchanged_count }}</strong></span>
-                <span class="mono" style="margin-left:auto; font-size:12px; opacity:0.8;">Prev Risk: {{
-                    scan_diff.previous_risk_score }}/100</span>
+                <span class="mono delta-prev">Prev Risk: {{ scan_diff.previous_risk_score }}/100</span>
             </div>
             {% endif %}
+
+            <!-- Offline SVG Analytics -->
+            <section id="v2AnalyticsSection" class="v2-analytics-grid" aria-label="Scan Trends">
+                <div class="v2-chart-card">
+                    <div class="v2-chart-header">
+                        <span>Risk Score Trend (SQLite History)</span>
+                        <span id="v2TrendMeta" class="v2-chart-sub">Offline SVG</span>
+                    </div>
+                    <svg id="v2RiskTrendSvg" class="v2-svg-chart" viewBox="0 0 420 150"></svg>
+                </div>
+                <div class="v2-chart-card">
+                    <div class="v2-chart-header">
+                        <span>Severity Breakdown</span>
+                        <span id="v2SeverityMeta" class="v2-chart-sub">Current Scan</span>
+                    </div>
+                    <svg id="v2SeveritySvg" class="v2-svg-chart" viewBox="0 0 300 150"></svg>
+                </div>
+            </section>
 
             <!-- Recent Scan History -->
             <div class="chart-card history-card">
@@ -250,29 +272,35 @@
                 {% endif %}
             </div>
 
-            <!-- 1. Raw Findings View -->
+            <!-- 1. Compact Grouped Findings View -->
             <div id="rawFindingsView">
-                {% for item in findings %}
-                <article class="finding-card">
-                    <div class="finding-header">
-                        <div class="finding-title">{{ item.title }}</div>
-                        <div class="badges">
-                            <span class="tag {% if item.auth_mode == 'Auth' %}auth-tag{% endif %}">{{ item.auth_mode
-                                }}</span>
-                            <span class="sev {{ item.severity|lower }}">{{ item.severity }}</span>
-                        </div>
-                    </div>
-                    <div class="finding-plugin">
-                        Plugin: <span class="mono">{{ item.plugin }}</span>
-                    </div>
-                    <div class="evidence-box mono" id="ev-{{ loop.index }}">{{ item.evidence }}</div>
-                    <div class="remediation">
-                        <strong>Remediation:</strong> {{ item.remediation }}
-                    </div>
-                </article>
-                {% endfor %}
-
                 {% if findings %}
+                <div class="findings-toolbar">
+                    <input type="search" id="findingSearchInput" class="search-input"
+                        placeholder="Filter by port, service, plugin, banner..." />
+                    <div class="sev-pills">
+                        <button type="button" class="sev-pill active" data-sev-filter="ALL">All</button>
+                        <button type="button" class="sev-pill" data-sev-filter="HIGH">High</button>
+                        <button type="button" class="sev-pill" data-sev-filter="MEDIUM">Medium</button>
+                        <button type="button" class="sev-pill" data-sev-filter="LOW">Low</button>
+                    </div>
+                </div>
+
+                <div class="findings-table-wrap">
+                    <table class="findings-table" id="findingsTable">
+                        <thead>
+                            <tr>
+                                <th>Severity</th>
+                                <th>Finding / Service</th>
+                                <th>Target</th>
+                                <th>Plugin</th>
+                                <th>Mode</th>
+                            </tr>
+                        </thead>
+                        <tbody id="findingsTableBody"></tbody>
+                    </table>
+                </div>
+
                 <div class="visual-trigger-wrap">
                     <button type="button" class="btn-visual" id="openVisualBtn">
                         Show Visual Result &amp; Recommendations
@@ -293,7 +321,7 @@
                         </div>
                     </div>
                     <button type="button" class="btn-secondary-view" id="closeVisualBtn">
-                        Back to Raw Findings
+                        Back to Compact Findings
                     </button>
                 </div>
 
@@ -309,7 +337,9 @@
                     </div>
                 </div>
 
-                <div id="pluginStatusCard" class="chart-card status-card">
+                <div id="pluginStatusCard" class="chart-card status-card"
+                    data-selected-plugins='{{ config.plugins | tojson }}'
+                    data-scan-mode='{{ config.scan_mode | tojson }}'>
                     <div class="chart-title">Plugin Execution Status (Failed / Skipped)</div>
                     <div id="pluginStatusBody" class="plugin-status-body"></div>
                 </div>
@@ -329,14 +359,14 @@
                 <div class="advice-grid">
                     <div class="advice-box fix-box">
                         <div class="advice-heading advice-heading-fix">
-                            ပြင်သင့်သော အချက်များ (Action Needed)
+                            Action Needed (Top Priority)
                         </div>
                         <ul id="fixListContainer" class="advice-list"></ul>
                     </div>
 
                     <div class="advice-box ok-box">
                         <div class="advice-heading advice-heading-ok">
-                            ပြင်ရန် မလိုသေးသော အချက်များ (No Immediate Action Needed)
+                            No Immediate Action
                         </div>
                         <ul id="noFixListContainer" class="advice-list"></ul>
                     </div>

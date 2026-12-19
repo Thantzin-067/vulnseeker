@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 from datetime import datetime
-from flask import Flask, Response, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 from core.engine import ScannerEngine
 
 app = Flask(__name__)
@@ -38,7 +38,6 @@ def _is_valid_target(token: str) -> bool:
     if "." not in token:
         return False
     labels = token.split(".")
-    # Reject repetitive dummy labels like E.E.E.E or aaa.bbb.ccc
     if any(len(lbl) == 1 for lbl in labels):
         return False
     return bool(HOSTNAME_RE.match(token))
@@ -158,31 +157,52 @@ def _finding_fingerprint(finding: dict) -> str:
     return f"{target}|{plugin}|{title}"
 
 
-def compute_scan_diff(target: str, current_findings: list[dict], exclude_scan_id: int | None = None) -> dict:
+def compute_scan_diff(
+    target: str,
+    current_findings: list[dict],
+    scan_mode: str | None = None,
+    selected_plugins: list[str] | None = None,
+    exclude_scan_id: int | None = None,
+) -> dict:
     init_history_db()
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
+        mode_norm = (scan_mode or "").strip().lower()
+        params = [target]
+        clauses = ["target = ?"]
+        if mode_norm:
+            clauses.append("LOWER(scan_mode) = ?")
+            params.append(mode_norm)
         if exclude_scan_id is not None:
+            clauses.append("id < ?")
+            params.append(exclude_scan_id)
+
+        row = conn.execute(
+            f"""
+            SELECT id, created_at, risk_score, security_grade, findings_json
+            FROM scans
+            WHERE {" AND ".join(clauses)}
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            params,
+        ).fetchone()
+
+        if not row and mode_norm:
+            fallback_params = [target]
+            fallback_clauses = ["target = ?"]
+            if exclude_scan_id is not None:
+                fallback_clauses.append("id < ?")
+                fallback_params.append(exclude_scan_id)
             row = conn.execute(
-                """
+                f"""
                 SELECT id, created_at, risk_score, security_grade, findings_json
                 FROM scans
-                WHERE target = ? AND id < ?
+                WHERE {" AND ".join(fallback_clauses)}
                 ORDER BY id DESC
                 LIMIT 1
                 """,
-                (target, exclude_scan_id),
-            ).fetchone()
-        else:
-            row = conn.execute(
-                """
-                SELECT id, created_at, risk_score, security_grade, findings_json
-                FROM scans
-                WHERE target = ?
-                ORDER BY id DESC
-                LIMIT 1
-                """,
-                (target,),
+                fallback_params,
             ).fetchone()
 
     if not row:
@@ -201,8 +221,32 @@ def compute_scan_diff(target: str, current_findings: list[dict], exclude_scan_id
     except Exception:
         prev_findings = []
 
-    curr_keys = {_finding_fingerprint(f) for f in (current_findings or [])}
-    prev_keys = {_finding_fingerprint(f) for f in prev_findings}
+    active_plugins = {
+        str(p or "").strip().lower()
+        for p in (selected_plugins or [])
+        if str(p or "").strip()
+    }
+    if not active_plugins:
+        active_plugins = {
+            str((f or {}).get("plugin") or "").strip().lower()
+            for f in (current_findings or [])
+            if (f or {}).get("plugin")
+        }
+
+    curr_scoped = current_findings or []
+    prev_scoped = prev_findings
+    if active_plugins:
+        curr_scoped = [
+            f for f in curr_scoped
+            if str((f or {}).get("plugin") or "").strip().lower() in active_plugins
+        ]
+        prev_scoped = [
+            f for f in prev_scoped
+            if str((f or {}).get("plugin") or "").strip().lower() in active_plugins
+        ]
+
+    curr_keys = {_finding_fingerprint(f) for f in curr_scoped}
+    prev_keys = {_finding_fingerprint(f) for f in prev_scoped}
 
     return {
         "has_previous": True,
@@ -258,61 +302,77 @@ def build_executive_summary_html(
     p2_count = sum(1 for f in ranked if _get_priority_rank(f) == 2)
 
     if p1_count > 0 or int(risk_score or 0) >= 61:
-        posture_note = (
-            "High-risk exposure သို့မဟုတ် အရေးကြီး ပြဿနာ တွေ့ရှိထားသဖြင့် "
-            "exposed service/port နှင့် critical findings များကို ဦးစားပေး ပြင်ဆင်သင့်သည်။"
-        )
+        accent = "#dc2626"
+        badge_bg, badge_fg = "#fee2e2", "#991b1b"
+        verdict = "Immediate remediation required"
+        posture_note = "Exposed ports/services နှင့် high-priority findings များကို ဦးစားပေး ပြင်ဆင်ပါ။"
     elif p2_count > 0 or int(risk_score or 0) > 0:
-        posture_note = (
-            "Host configuration၊ service status သို့မဟုတ် package update လိုအပ်ချက်များ ရှိနေသဖြင့် "
-            "hardening နှင့် patching ကို ဆက်လက် လုပ်ဆောင်သင့်သည်။"
-        )
+        accent = "#d97706"
+        badge_bg, badge_fg = "#fef3c7", "#92400e"
+        verdict = "Hardening & patching recommended"
+        posture_note = "Configuration နှင့် update လိုအပ်ချက်များကို ဆက်လက် ပြင်ဆင်ပါ။"
     else:
-        posture_note = (
-            "ချက်ချင်း ပြင်ဆင်ရန် လိုအပ်သော ပြဿနာ မတွေ့ရှိဘဲ baseline အခြေအနေ ကောင်းမွန်သည်။"
-        )
+        accent = "#16a34a"
+        badge_bg, badge_fg = "#dcfce7", "#166534"
+        verdict = "Baseline healthy"
+        posture_note = "ချက်ချင်း ပြင်ဆင်ရန် လိုအပ်သော ပြဿနာ မတွေ့ရှိပါ။"
 
-    diff_html = ""
+    diff_line = ""
     if scan_diff and scan_diff.get("has_previous"):
-        diff_html = (
-            f"<div style='font-size:13px; margin-bottom:8px;'>"
-            f"<strong>Delta vs Previous Scan (#{scan_diff['previous_scan_id']} · {html.escape(str(scan_diff['previous_created_at']))}):</strong> "
-            f"<span style='color:#b91c1c;'>New: {scan_diff['new_count']}</span> &nbsp;|&nbsp; "
-            f"<span style='color:#15803d;'>Resolved: {scan_diff['resolved_count']}</span> &nbsp;|&nbsp; "
-            f"<span>Unchanged: {scan_diff['unchanged_count']}</span>"
+        diff_line = (
+            f"<div style='font-size:12px;color:#475569;margin-top:8px;'>"
+            f"vs #{scan_diff['previous_scan_id']} ({html.escape(str(scan_diff['previous_created_at']))}) &middot; "
+            f"<span style='color:#b91c1c;font-weight:600;'>+{scan_diff['new_count']} new</span> &middot; "
+            f"<span style='color:#15803d;font-weight:600;'>-{scan_diff['resolved_count']} resolved</span> &middot; "
+            f"{scan_diff['unchanged_count']} unchanged"
             f"</div>"
         )
 
     top_actions = [f for f in ranked if _get_priority_rank(f) in (1, 2)][:3]
     if top_actions:
-        actions_html = "".join(
-            f"<li><strong>[P{_get_priority_rank(f)}] {html.escape(str(f.get('title') or 'Finding'))}:</strong> "
-            f"{html.escape(str(f.get('remediation') or 'Review finding and apply recommended fix.'))}</li>"
+        chips_html = "".join(
+            "<div style='display:flex;gap:8px;align-items:baseline;font-size:12.5px;padding:6px 0;"
+            "border-top:1px solid #e2e8f0;'>"
+            f"<span style='font-size:11px;font-weight:700;color:{accent};white-space:nowrap;'>P{_get_priority_rank(f)}</span>"
+            f"<div><strong>{html.escape(str(f.get('title') or 'Finding'))}</strong> "
+            f"<span style='color:#475569;'>&mdash; {html.escape(str(f.get('remediation') or ''))}</span></div>"
+            "</div>"
             for f in top_actions
         )
     else:
-        actions_html = "<li>ချက်ချင်း လုပ်ဆောင်ရန် လိုအပ်သော action item မရှိပါ။</li>"
+        chips_html = "<div style='font-size:12.5px;color:#475569;padding-top:6px;'>No immediate action items.</div>"
 
     return f"""
-    <section style="border:1px solid #cbd5e1; border-radius:8px; padding:14px 16px; margin-bottom:18px; background:#f8fafc;">
-      <h2 style="margin:0 0 8px 0; font-size:17px;">Executive Summary &amp; Posture Verdict</h2>
-      <div style="font-size:13px; margin-bottom:8px;">
-        <strong>Target:</strong> {html.escape(str(target or 'N/A'))} &nbsp;|&nbsp;
-        <strong>Mode:</strong> {html.escape(str(scan_mode or 'N/A').upper())} &nbsp;|&nbsp;
-        <strong>Risk Score:</strong> {html.escape(str(risk_score))}/100 (Grade {html.escape(str(grade))}) &mdash; {html.escape(str(risk_label))}
+    <section style="border:1px solid #e2e8f0;border-left:4px solid {accent};border-radius:6px;padding:12px 16px;margin-bottom:16px;background:#ffffff;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <span style="font-size:14px;font-weight:700;color:#0f172a;">Executive Verdict</span>
+          <span style="margin-left:8px;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:{badge_bg};color:{badge_fg};">{html.escape(verdict)}</span>
+        </div>
+        <div style="font-size:12px;color:#64748b;">Grade {html.escape(str(grade))} &middot; {html.escape(str(risk_label))}</div>
       </div>
-      <div style="font-size:13px; margin-bottom:8px;">
-        <strong>Overall Posture:</strong> {posture_note}
-      </div>
-      {diff_html}
-      <div style="font-size:13px;">
-        <strong>Top Action Items:</strong>
-        <ul style="margin:4px 0 0 18px;">
-          {actions_html}
-        </ul>
-      </div>
+      <div style="font-size:13px;color:#334155;margin-top:6px;">{posture_note}</div>
+      {diff_line}
+      <div style="margin-top:8px;">{chips_html}</div>
     </section>
     """
+
+
+def _severity_badge_html(sev_raw: str) -> str:
+    sev = (sev_raw or "Info").strip()
+    key = sev.lower()
+    style_map = {
+        "high": "background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;",
+        "medium": "background:#fef3c7;color:#92400e;border:1px solid #fcd34d;",
+        "low": "background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;",
+    }
+    css = style_map.get(
+        key, "background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;")
+    return (
+        f"<span style='display:inline-block;padding:2px 8px;border-radius:999px;"
+        f"font-size:11px;font-weight:700;text-transform:uppercase;{css}'>"
+        f"{html.escape(sev)}</span>"
+    )
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -401,7 +461,12 @@ def index():
         stats["security_grade"] = security_grade
         stats["risk_label"] = risk_label
 
-        scan_diff = compute_scan_diff(normalized_target, findings)
+        scan_diff = compute_scan_diff(
+            normalized_target,
+            findings,
+            scan_mode=config["scan_mode"],
+            selected_plugins=selected_plugins,
+        )
         last_scan_data["scan_diff"] = scan_diff
 
         if findings:
@@ -430,6 +495,13 @@ def index():
         active_history_id=None,
         validation_errors=validation_errors,
     )
+
+
+@app.route("/api/history")
+def api_history():
+    limit = request.args.get("limit", default=20, type=int)
+    limit = max(1, min(limit or 20, 100))
+    return jsonify({"scans": get_recent_scans(limit=limit)})
 
 
 @app.route("/history/<int:scan_id>")
@@ -470,7 +542,12 @@ def view_history(scan_id):
     }
 
     scan_diff = compute_scan_diff(
-        row["target"], findings, exclude_scan_id=row["id"])
+        row["target"],
+        findings,
+        scan_mode=row["scan_mode"],
+        selected_plugins=used_plugins,
+        exclude_scan_id=row["id"],
+    )
 
     last_scan_data["target"] = row["target"]
     last_scan_data["scan_mode"] = row["scan_mode"]
@@ -570,7 +647,7 @@ def export_html():
             f"<td>{esc(str(f.get('target', last_scan_data['target'])))}</td>"
             f"<td><strong>{esc(str(f.get('title', '')))}</strong></td>"
             f"<td>{esc(str(f.get('plugin', '')))}</td>"
-            f"<td>{esc(str(f.get('severity', '')))}</td>"
+            f"<td>{_severity_badge_html(str(f.get('severity', '')))}</td>"
             f"<td><pre style='white-space:pre-wrap;margin:0;'>{esc(str(f.get('evidence', '')))}</pre></td>"
             f"<td>{esc(str(f.get('remediation', '')))}</td>"
             "</tr>"
@@ -586,7 +663,7 @@ def export_html():
 <meta charset="utf-8">
 <title>VulnSeeker Security Report</title>
 <style>
-  body {{ font-family: Arial, sans-serif; margin: 24px; color: #0f172a; }}
+  body {{ font-family: system-ui, -apple-system, sans-serif; margin: 24px; color: #0f172a; }}
   h1 {{ margin-bottom: 4px; }}
   .meta {{ color: #475569; font-size: 13px; margin-bottom: 16px; }}
   .summary {{ display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }}
@@ -609,7 +686,7 @@ def export_html():
   </div>
   {exec_summary_html}
   <div class="summary">
-    <div class="card"><div>Risk Score</div><strong>{risk_score}/100 (Grade {esc(grade)})</strong><div>{esc(risk_label)}</div></div>
+    <div class="card"><div>Risk Score</div><strong>{risk_score}/100</strong></div>
     <div class="card"><div>Total Findings</div><strong>{stats["total"]}</strong></div>
     <div class="card"><div>High / Medium</div><strong>{stats["high"]} / {stats["medium"]}</strong></div>
     <div class="card"><div>Low / Info</div><strong>{stats["low"]} / {stats["info"]}</strong></div>
