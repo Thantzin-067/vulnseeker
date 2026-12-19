@@ -261,24 +261,41 @@ def compute_scan_diff(
 
 def _get_priority_rank(finding: dict) -> int:
     sev = str((finding or {}).get("severity") or "Info").strip().lower()
-    combined = (
-        str((finding or {}).get("title") or "")
-        + " "
-        + str((finding or {}).get("evidence") or "")
-    ).upper()
+    auth_mode = str((finding or {}).get("auth_mode") or "").strip().lower()
+    title = str((finding or {}).get("title") or "").upper()
+    evidence = str((finding or {}).get("evidence") or "").upper()
+    combined = f"{title} {evidence}"
 
-    high_risk_exposure = any(
-        token in combined
-        for token in ("EXTERNAL", "0.0.0.0", "OPEN", "3306", "5432", "21", "23", "445")
+    # Healthy / negative checks must never become P1 or P2
+    negative_markers = (
+        "NO COMMON DATABASE PORTS EXPOSED",
+        "NO DATABASE PORTS",
+        "NOT EXPOSED",
+        "NO VULNERABILITIES",
+        "0 OPEN",
+        "CLOSED",
     )
-    if sev == "high" or (sev == "medium" and high_risk_exposure):
+    if sev == "info" or any(m in combined for m in negative_markers):
+        return 3
+
+    # P1: Direct/exploitable risk — cleartext remote services, exposed DBs, outdated/vulnerable banners
+    p1_tokens = (
+        "OUTDATED", "VULNERABLE", "EXPLOIT",
+        "IS REACHABLE", "PORT 21", "PORT 23", "PORT 445",
+        ":21/TCP", ":23/TCP", ":445/TCP", ":3306/TCP", ":5432/TCP",
+    )
+    if sev == "high" or any(tok in combined for tok in p1_tokens):
         return 1
 
-    actionable_tokens = ("OUTDATED", "INACTIVE", "FAILED",
-                         "MISSING", "WEAKNESSES")
-    if sev in ("medium", "low") or any(tok in combined for tok in actionable_tokens):
+    # P2: Conditional hardening — confirmed auth config/service weakness or medium exposure with missing controls
+    p2_tokens = ("INACTIVE", "FAILED", "MISSING",
+                 "UNENCRYPTED", "NO AUTH", "WEAK", "WEAKNESSES")
+    if (auth_mode == "auth" and sev in ("medium", "low") and any(tok in combined for tok in p2_tokens)) or (
+        sev == "medium" and any(tok in combined for tok in p2_tokens)
+    ):
         return 2
 
+    # P3: Baseline/informational — standard open ports without confirmed exploitability
     return 3
 
 
@@ -305,7 +322,7 @@ def build_executive_summary_html(
         accent = "#dc2626"
         badge_bg, badge_fg = "#fee2e2", "#991b1b"
         verdict = "Immediate remediation required"
-        posture_note = "Exposed ports/services နှင့် high-priority findings များကို ဦးစားပေး ပြင်ဆင်ပါ။"
+        posture_note = "Exploitable/exposed services နှင့် high-priority findings များကို ဦးစားပေး ပြင်ဆင်ပါ။"
     elif p2_count > 0 or int(risk_score or 0) > 0:
         accent = "#d97706"
         badge_bg, badge_fg = "#fef3c7", "#92400e"

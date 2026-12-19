@@ -135,12 +135,35 @@
 
     function getPriorityInfo(item) {
         const sev = String((item && item.severity) || "Info").toLowerCase();
+        const authMode = String((item && item.auth_mode) || "").toLowerCase();
         const combined = (String((item && item.title) || "") + " " + String((item && item.evidence) || "")).toUpperCase();
-        const exposed = ["EXTERNAL", "0.0.0.0", "OPEN", "3306", "5432", "21", "23", "445"].some((t) => combined.includes(t));
-        if (sev === "high" || (sev === "medium" && exposed)) return { rank: 1, label: "P1", badgeClass: "advice-note-warn" };
-        if (sev === "medium" || sev === "low" || ["OUTDATED", "INACTIVE", "FAILED", "MISSING", "WEAKNESSES"].some((t) => combined.includes(t))) {
+
+        const negativeMarkers = [
+            "NO COMMON DATABASE PORTS EXPOSED",
+            "NO DATABASE PORTS",
+            "NOT EXPOSED",
+            "NO VULNERABILITIES",
+            "0 OPEN",
+            "CLOSED"
+        ];
+        if (sev === "info" || negativeMarkers.some((m) => combined.includes(m))) {
+            return { rank: 3, label: "P3", badgeClass: "advice-note-muted" };
+        }
+
+        const p1Tokens = [
+            "OUTDATED", "VULNERABLE", "EXPLOIT",
+            "IS REACHABLE", "PORT 21", "PORT 23", "PORT 445",
+            ":21/TCP", ":23/TCP", ":445/TCP", ":3306/TCP", ":5432/TCP"
+        ];
+        if (sev === "high" || p1Tokens.some((t) => combined.includes(t))) {
+            return { rank: 1, label: "P1", badgeClass: "advice-note-warn" };
+        }
+
+        const p2Tokens = ["INACTIVE", "FAILED", "MISSING", "UNENCRYPTED", "NO AUTH", "WEAK", "WEAKNESSES"];
+        if ((authMode === "auth" && (sev === "medium" || sev === "low") && p2Tokens.some((t) => combined.includes(t))) || (sev === "medium" && p2Tokens.some((t) => combined.includes(t)))) {
             return { rank: 2, label: "P2", badgeClass: "advice-note-rem" };
         }
+
         return { rank: 3, label: "P3", badgeClass: "advice-note-muted" };
     }
 
@@ -148,7 +171,7 @@
         const text = ((item?.title || "") + " " + (item?.evidence || "")).toLowerCase();
         const map = {
             "21": "FTP (cleartext) — SFTP/FTPS သုံးပြီး firewall ဖြင့် ကန့်သတ်ပါ။",
-            "22": "SSH — key auth, root login disable နဲ့ brute-force စစ်ပါ။",
+            "22": "SSH — Auth scan ဖြင့် root login / password auth ကို အတည်ပြုပါ။",
             "23": "Telnet (unencrypted) — ပိတ်ပြီး SSH သို့ ပြောင်းပါ။",
             "25": "SMTP (mail) — open relay စစ်ပြီး TLS/internal သာ ထားပါ။",
             "53": "DNS — recursion/exposure ကို ကန့်သတ်ပါ။",
@@ -164,7 +187,9 @@
     }
 
     function extractCommandSnippet(remediationText) {
-        const m = String(remediationText || "").match(/(sudo\s+[^\n;|]+|ufw\s+[^\n;|]+|systemctl\s+[^\n;|]+|apt(?:-get)?\s+[^\n;|]+)/i);
+        const m = String(remediationText || "").match(
+            /(sudo\s+[^\n;|]+|systemctl\s+(?:enable|disable|restart|start|stop)\s+[^\n;|]+|ufw\s+(?:enable|disable|allow|deny|limit|status)[^\n;|]*|apt(?:-get)?\s+(?:install|update|upgrade)[^\n;|]+)/i
+        );
         return m ? m[1].trim() : "";
     }
 
@@ -269,7 +294,8 @@
             sevCounts[key]++;
             const p = f?.plugin || "unknown";
             pluginCounts[p] = (pluginCounts[p] || 0) + 1;
-            if (getPriorityInfo(f).rank <= 2) fixItems.push(f);
+            const pr = getPriorityInfo(f);
+            if (pr.rank <= 2) fixItems.push(f);
             else okItems.push(f);
         });
         fixItems.sort((a, b) => getPriorityInfo(a).rank - getPriorityInfo(b).rank);
@@ -284,7 +310,7 @@
 
         if (fixList) {
             if (!fixItems.length) {
-                fixList.innerHTML = '<li class="compact-advice-item advice-note-muted">No P1/P2 action items.</li>';
+                fixList.innerHTML = '<li class="compact-advice-item advice-note-muted">No confirmed P1/P2 attackable items in current scan.</li>';
             } else {
                 const visible = showAllFixItems ? fixItems : fixItems.slice(0, 5);
                 let html = visible.map((it) => {
@@ -319,8 +345,11 @@
 
         if (okList) {
             okList.innerHTML = okItems.length
-                ? okItems.map((it) => `<li class="compact-advice-item"><strong>${escapeHtml(it.title)}</strong><span class="advice-note-ok">Baseline OK</span></li>`).join("")
-                : '<li class="compact-advice-item advice-note-muted">No separate low-priority items.</li>';
+                ? okItems.map((it) => {
+                    const svc = getServiceQuickNote(it);
+                    return `<li class="compact-advice-item"><strong>${escapeHtml(it.title)}</strong>${svc ? `<span class="advice-note-svc">${escapeHtml(svc)}</span>` : `<span class="advice-note-ok">Baseline / No confirmed exploit</span>`}</li>`;
+                }).join("")
+                : '<li class="compact-advice-item advice-note-muted">No baseline items.</li>';
         }
 
         fixList?.querySelectorAll(".btn-copy-cmd").forEach((btn) => {
