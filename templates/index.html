@@ -184,9 +184,11 @@
             <div class="panel-title">
                 <span>Assessment Findings</span>
                 <div class="panel-actions">
-                    <a href="/export/html" target="_blank" class="btn-export">Export HTML</a>
+                    <a href="/export/html?view=exec" target="_blank" class="btn-export">Exec HTML</a>
+                    <a href="/export/html?view=tech" target="_blank" class="btn-export">Tech HTML</a>
                     <a href="/export/json" class="btn-export">Export JSON</a>
                     <a href="/export/csv" class="btn-export">Export CSV</a>
+                    <a class="btn-export" href="{{ url_for('assets_page') }}">Assets</a>
                     <span class="mono target-label">Target: {{ config.target }}</span>
                 </div>
             </div>
@@ -196,6 +198,15 @@
                 {% for err in validation_errors %}
                 <div>{{ err }}</div>
                 {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if audit_meta %}
+            <div class="delta-banner mono">
+                <span>Plugins: {{ (audit_meta.plugins or []) | join(', ') or 'N/A' }}</span>
+                <span>Duration: {{ audit_meta.duration_sec or 0 }}s</span>
+                <span>Unreachable: {{ (audit_meta.unreachable_targets or []) | join(', ') or 'None' }}</span>
+                <span>Accepted Risks: {{ accepted_findings | length }}</span>
             </div>
             {% endif %}
 
@@ -309,6 +320,24 @@
                 {% endif %}
             </div>
 
+            {% if accepted_findings %}
+            <div class="chart-card history-card">
+                <div class="chart-title">Accepted Risks (Suppressed from Score)</div>
+                <div class="history-list">
+                    {% for af in accepted_findings %}
+                    {% set sup = af.suppression or {} %}
+                    <div class="history-row">
+                        <span class="mono">{{ af.target }}</span>
+                        <span><strong>{{ af.title }}</strong> · {{ sup.reason or '' }}</span>
+                        <span class="tag">{{ sup.owner or 'SOC-Lab' }}</span>
+                        <button type="button" class="mini-btn remove-risk-btn"
+                            data-fingerprint="{{ sup.fingerprint or '' }}">Restore</button>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
             <!-- 2. Visual Dashboard + Fix / No-Fix Recommendations View -->
             <div id="visualDashboardView" class="visual-dashboard">
                 <div class="visual-header">
@@ -379,6 +408,20 @@
         {{ findings | tojson }}
     </script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script>
+        (function () {
+            document.querySelectorAll(".remove-risk-btn").forEach((btn) => {
+                btn.addEventListener("click", async () => {
+                    const fp = btn.getAttribute("data-fingerprint") || "";
+                    if (!fp) return;
+                    const res = await fetch("/api/risk-exceptions?fingerprint=" + encodeURIComponent(fp), {
+                        method: "DELETE"
+                    });
+                    if (res.ok) window.location.reload();
+                });
+            });
+        })();
+    </script>
 </body>
 
 </html>

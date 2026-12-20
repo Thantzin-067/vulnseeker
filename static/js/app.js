@@ -56,6 +56,14 @@
     function renderCompactFindingsTable(findings) {
         const tbody = document.getElementById("findingsTableBody");
         if (!tbody) return;
+        const theadRow = tbody.closest("table")?.querySelector("thead tr");
+        if (theadRow && !theadRow.querySelector("th[data-col='exception']")) {
+            const th = document.createElement("th");
+            th.setAttribute("data-col", "exception");
+            th.textContent = "Exception";
+            theadRow.appendChild(th);
+        }
+
         const grouped = groupFindingsCompact(findings);
         const q = (document.getElementById("findingSearchInput")?.value || "").trim().toLowerCase();
 
@@ -66,7 +74,7 @@
         });
 
         if (!filtered.length) {
-            tbody.innerHTML = '<tr><td colspan="5" class="empty-note">No matching findings.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="empty-note">No matching findings.</td></tr>';
             return;
         }
 
@@ -82,9 +90,15 @@
                     <td class="mono">${escapeHtml(g.endpoint)}</td>
                     <td class="mono">${escapeHtml(g.plugin)}</td>
                     <td><span class="tag ${g.auth_mode === "Auth" ? "auth-tag" : ""}">${escapeHtml(g.auth_mode)}</span></td>
+                    <td>
+                        <button type="button" class="mini-btn accept-risk-btn"
+                            data-target="${escapeHtml(g.target)}"
+                            data-plugin="${escapeHtml(g.plugin)}"
+                            data-title="${escapeHtml(primaryTitle)}">Accept Risk</button>
+                    </td>
                 </tr>
                 <tr class="finding-detail-row" id="${detailId}">
-                    <td colspan="5">
+                    <td colspan="6">
                         <div class="finding-detail-box">
                             <div class="evidence-box mono">${escapeHtml(g.evidences.join("\n"))}</div>
                             <div class="remediation"><strong>Remediation:</strong> ${escapeHtml(g.remediations.filter(Boolean).join(" | "))}</div>
@@ -98,6 +112,26 @@
             row.addEventListener("click", () => {
                 const detail = document.getElementById(row.getAttribute("data-target-detail"));
                 if (detail) detail.classList.toggle("open");
+            });
+        });
+
+        tbody.querySelectorAll(".accept-risk-btn").forEach((btn) => {
+            btn.addEventListener("click", async (e) => {
+                e.stopPropagation();
+                const reason = window.prompt("Reason for accepting this risk (e.g. Lab testing only):", "Accepted lab exception");
+                if (reason === null) return;
+                const res = await fetch("/api/risk-exceptions", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        target: btn.getAttribute("data-target") || "",
+                        plugin: btn.getAttribute("data-plugin") || "",
+                        title: btn.getAttribute("data-title") || "",
+                        reason: reason.trim() || "Accepted lab exception",
+                        owner: "SOC-Lab"
+                    })
+                });
+                if (res.ok) window.location.reload();
             });
         });
     }

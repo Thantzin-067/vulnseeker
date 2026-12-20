@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VulnSeeker — Host Inventory & Asset Profile</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+    <style>
+        .asset-row {
+            cursor: pointer;
+        }
+
+        .asset-detail-row {
+            display: none;
+            background: rgba(15, 23, 42, 0.55);
+        }
+
+        .asset-detail-row.open {
+            display: table-row;
+        }
+
+        .asset-detail-box {
+            padding: 12px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .asset-actions-bar {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .badge-invalid {
+            background: rgba(245, 158, 11, 0.16);
+            color: #fbbf24;
+            border: 1px solid rgba(245, 158, 11, 0.4);
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 11px;
+            margin-left: 6px;
+        }
+
+        .gap-chip {
+            font-size: 12px;
+            color: #f59e0b;
+        }
+
+        .action-item {
+            font-size: 12.5px;
+            color: #e2e8f0;
+            padding: 4px 0;
+            border-top: 1px solid rgba(148, 163, 184, 0.15);
+        }
+    </style>
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-badge">VS</div>
+            <div>
+                <h1>VulnSeeker</h1>
+                <span>Host Inventory & Asset Profile</span>
+            </div>
+        </div>
+        <div class="topbar-right">
+            <a class="btn-export" href="{{ url_for('index') }}">Scanner Console</a>
+            <span class="offline-pill">OFFLINE READY</span>
+        </div>
+    </header>
+
+    <main class="container" style="grid-template-columns: minmax(0, 1fr);">
+        <section class="panel">
+            <div class="panel-title">
+                <span>Discovered Assets</span>
+                <div class="panel-actions">
+                    <button type="button" class="btn-export" id="toggleInvalidBtn"
+                        data-invalid-count="{{ summary.invalid_hosts | default(0) }}">
+                        Hide Invalid ({{ summary.invalid_hosts | default(0) }})
+                    </button>
+                    <span class="target-label mono">Source: scan_history.db</span>
+                </div>
+            </div>
+
+            <div class="kpi-grid" style="grid-template-columns: repeat(4, minmax(0, 1fr));">
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Hosts</div>
+                    <div class="kpi-value">{{ summary.total_hosts }}</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Auth Coverage</div>
+                    <div class="kpi-value">{{ summary.auth_covered }}</div>
+                    <div class="kpi-note">SSH audited hosts</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Grade C / D</div>
+                    <div class="kpi-value kpi-high">{{ summary.high_risk_hosts }}</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">New Findings</div>
+                    <div class="kpi-value kpi-med">{{ summary.hosts_with_regressions }}</div>
+                    <div class="kpi-note">Hosts with delta &gt; 0</div>
+                </div>
+            </div>
+
+            <div class="findings-table-wrap">
+                <table class="findings-table">
+                    <thead>
+                        <tr>
+                            <th>Host / IP</th>
+                            <th>OS Hint</th>
+                            <th>Coverage</th>
+                            <th>Open Ports</th>
+                            <th>Grade</th>
+                            <th>Delta vs Prev</th>
+                            <th>Last Seen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if assets %}
+                        {% for a in assets %}
+                        {% set detail_id = 'adetail-' ~ loop.index %}
+                        <tr class="asset-row" data-valid="{{ '1' if a.is_valid else '0' }}"
+                            data-detail="{{ detail_id }}">
+                            <td class="mono">
+                                <strong>{{ a.host }}</strong>
+                                {% if not a.is_valid %}
+                                <span class="badge-invalid">Invalid / Test</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ a.os_hint }}</td>
+                            <td>
+                                <span class="tag {{ 'auth-tag' if 'auth' in a.modes else '' }}">{{ a.coverage }}</span>
+                            </td>
+                            <td class="mono">
+                                {% if a.open_ports %}
+                                {{ a.open_ports | join(', ') }}
+                                {% else %}
+                                <span class="empty-note">None / Auth-only</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span
+                                    class="sev {{ 'high' if a.grade == 'D' else ('medium' if a.grade == 'C' else 'low') }}">
+                                    {{ a.grade }} ({{ a.risk_score }})
+                                </span>
+                            </td>
+                            <td class="mono">
+                                {% if a.delta.has_previous %}
+                                <span class="delta-new">+{{ a.delta.new }}</span> /
+                                <span class="delta-resolved">-{{ a.delta.resolved }}</span> /
+                                <span>{{ a.delta.unchanged }}</span>
+                                {% else %}
+                                <span class="empty-note">Baseline ({{ a.delta.new }})</span>
+                                {% endif %}
+                            </td>
+                            <td class="mono">{{ a.last_seen }}</td>
+                        </tr>
+                        <tr class="asset-detail-row" id="{{ detail_id }}" data-valid="{{ '1' if a.is_valid else '0' }}">
+                            <td colspan="7">
+                                <div class="asset-detail-box">
+                                    <div class="asset-actions-bar">
+                                        <a class="btn-export"
+                                            href="{{ url_for('view_history', scan_id=a.latest_scan_id) }}">Open Full
+                                            Scan #{{ a.latest_scan_id }}</a>
+                                        {% if a.is_valid %}
+                                        <a class="btn-export" href="{{ url_for('index', target=a.host) }}">Load in
+                                            Scanner</a>
+                                        {% endif %}
+                                        {% if a.gaps %}
+                                        <span class="gap-chip">Gap: {{ a.gaps | join(' · ') }}</span>
+                                        {% endif %}
+                                    </div>
+                                    {% if a.top_actions %}
+                                    <div>
+                                        {% for act in a.top_actions %}
+                                        <div class="action-item">
+                                            <strong>[{{ act.prio }}] {{ act.title }}</strong>
+                                            {% if act.remediation %} — <span class="empty-note">{{ act.remediation
+                                                }}</span>{% endif %}
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                    {% else %}
+                                    <div class="empty-note">No P1/P2 items recorded in latest scan.</div>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        {% else %}
+                        <tr>
+                            <td colspan="7" class="empty-note">No scanned hosts found in history yet.</td>
+                        </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        (function () {
+            let hideInvalid = false;
+            const btn = document.getElementById("toggleInvalidBtn");
+            const invalidCount = Number(btn ? btn.getAttribute("data-invalid-count") : 0) || 0;
+
+            function applyInvalidFilter() {
+                document.querySelectorAll(".asset-row, .asset-detail-row").forEach((tr) => {
+                    const isValid = tr.getAttribute("data-valid") === "1";
+                    if (hideInvalid && !isValid) {
+                        tr.style.display = "none";
+                    } else if (tr.classList.contains("asset-detail-row")) {
+                        tr.style.display = tr.classList.contains("open") ? "table-row" : "none";
+                    } else {
+                        tr.style.display = "table-row";
+                    }
+                });
+                if (btn) {
+                    btn.textContent = hideInvalid
+                        ? "Show Invalid (" + invalidCount + ")"
+                        : "Hide Invalid (" + invalidCount + ")";
+                }
+            }
+
+            if (btn) {
+                btn.addEventListener("click", () => {
+                    hideInvalid = !hideInvalid;
+                    applyInvalidFilter();
+                });
+            }
+
+            document.querySelectorAll(".asset-row").forEach((row) => {
+                row.addEventListener("click", () => {
+                    const targetId = row.getAttribute("data-detail");
+                    const detail = document.getElementById(targetId);
+                    if (!detail) return;
+                    const isOpen = detail.classList.toggle("open");
+                    detail.style.display = isOpen ? "table-row" : "none";
+                });
+            });
+        })();
+    </script>
+</body>
+
+</html>
