@@ -354,14 +354,16 @@
                     </button>
                 </div>
 
+                <div id="visualSummaryStrip" class="visual-summary-strip"></div>
+
                 <div class="charts-grid">
                     <div class="chart-card">
-                        <div class="chart-title">Findings by Severity</div>
+                        <div class="chart-title">Severity Distribution (Donut &amp; Count)</div>
                         <div id="severityChartContainer"></div>
                     </div>
 
                     <div class="chart-card">
-                        <div class="chart-title">Findings by Plugin</div>
+                        <div class="chart-title">Findings by Plugin Coverage</div>
                         <div id="pluginChartContainer"></div>
                     </div>
                 </div>
@@ -369,7 +371,7 @@
                 <div id="pluginStatusCard" class="chart-card status-card"
                     data-selected-plugins='{{ config.plugins | tojson }}'
                     data-scan-mode='{{ config.scan_mode | tojson }}'>
-                    <div class="chart-title">Plugin Execution Status (Failed / Skipped)</div>
+                    <div class="chart-title">Plugin Execution Status</div>
                     <div id="pluginStatusBody" class="plugin-status-body"></div>
                 </div>
 

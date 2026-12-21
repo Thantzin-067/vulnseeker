@@ -136,6 +136,58 @@
         });
     }
 
+    function renderSeverityDonutChart(containerId, sevCounts, totalCount) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        const order = [
+            { key: "High", color: "#ef4444" },
+            { key: "Medium", color: "#f59e0b" },
+            { key: "Low", color: "#22c55e" },
+            { key: "Info", color: "#64748b" }
+        ];
+
+        const radius = 44;
+        const circumference = 2 * Math.PI * radius;
+        const safeTotal = Math.max(totalCount, 0);
+        let offset = 0;
+
+        const arcs = order.map((item) => {
+            const val = sevCounts[item.key] || 0;
+            if (!safeTotal || !val) return "";
+            const len = (val / safeTotal) * circumference;
+            const seg = `<circle cx="60" cy="60" r="${radius}" fill="none" stroke="${item.color}" stroke-width="14" stroke-dasharray="${len.toFixed(2)} ${circumference.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 60 60)" />`;
+            offset += len;
+            return seg;
+        }).join("");
+
+        const legendHtml = order.map((item) => {
+            const val = sevCounts[item.key] || 0;
+            const pct = safeTotal ? Math.round((val / safeTotal) * 100) : 0;
+            return `
+                <div class="donut-legend-row">
+                    <span class="donut-legend-label">
+                        <span class="donut-dot" style="background:${item.color};"></span>
+                        <span>${item.key}</span>
+                    </span>
+                    <span class="mono donut-legend-val">${val} <small>(${pct}%)</small></span>
+                </div>
+            `;
+        }).join("");
+
+        container.innerHTML = `
+            <div class="donut-layout">
+                <svg class="donut-svg" viewBox="0 0 120 120" aria-label="Severity Donut Chart">
+                    <circle cx="60" cy="60" r="${radius}" fill="none" stroke="#1e293b" stroke-width="14" />
+                    ${arcs}
+                    <text x="60" y="56" text-anchor="middle" fill="#f1f5f9" font-size="18" font-weight="800">${safeTotal}</text>
+                    <text x="60" y="72" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-weight="700">FINDINGS</text>
+                </svg>
+                <div class="donut-legend">${legendHtml}</div>
+            </div>
+        `;
+    }
+
     function renderBarChart(containerId, entries, colorMap, fallbackColor) {
         const container = document.getElementById(containerId);
         if (!container) return;
@@ -143,13 +195,20 @@
             container.innerHTML = '<div class="empty-note">No data available.</div>';
             return;
         }
+        const total = entries.reduce((sum, [, c]) => sum + c, 0) || 1;
         const maxVal = Math.max.apply(null, entries.map((p) => p[1]).concat([1]));
-        container.innerHTML = entries.map(([label, count]) => {
+        const palette = ["#3b82f6", "#06b6d4", "#14b8a6", "#818cf8", "#f97316", "#eab308"];
+
+        container.innerHTML = entries.map(([label, count], idx) => {
             const pct = Math.round((count / maxVal) * 100);
-            const color = (colorMap && colorMap[label]) ? colorMap[label] : (fallbackColor || "#38bdf8");
+            const share = Math.round((count / total) * 100);
+            const color = (colorMap && colorMap[label]) ? colorMap[label] : (fallbackColor || palette[idx % palette.length]);
             return `
                 <div class="bar-row">
-                    <div class="bar-meta"><span>${escapeHtml(label)}</span><span class="mono">${count}</span></div>
+                    <div class="bar-meta">
+                        <span class="mono">${escapeHtml(label)}</span>
+                        <span class="mono">${count} <small>(${share}%)</small></span>
+                    </div>
                     <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color};"></div></div>
                 </div>
             `;
@@ -161,9 +220,8 @@
         if (!sevContainer || document.getElementById("scoringFormulaNote")) return;
         const note = document.createElement("div");
         note.id = "scoringFormulaNote";
-        note.className = "advice-note-muted";
-        note.style.fontSize = "12px";
-        note.innerHTML = "<strong>Risk Score & Grade Logic:</strong> High (+30), Medium (+15), Low (+5), Info (+2) — max 100. Grade A: 0 | B: 1–25 | C: 26–60 | D: 61–100.";
+        note.className = "formula-note";
+        note.innerHTML = "<strong>Scoring:</strong> High +30 · Medium +15 · Low +5 · Info +2 (max 100) — Grade A: 0 | B: 1–25 | C: 26–60 | D: 61–100";
         sevContainer.parentElement.appendChild(note);
     }
 
@@ -181,7 +239,7 @@
             "CLOSED"
         ];
         if (sev === "info" || negativeMarkers.some((m) => combined.includes(m))) {
-            return { rank: 3, label: "P3", badgeClass: "advice-note-muted" };
+            return { rank: 3, label: "P3", badgeClass: "p-badge-p3" };
         }
 
         const p1Tokens = [
@@ -190,29 +248,29 @@
             ":21/TCP", ":23/TCP", ":445/TCP", ":3306/TCP", ":5432/TCP"
         ];
         if (sev === "high" || p1Tokens.some((t) => combined.includes(t))) {
-            return { rank: 1, label: "P1", badgeClass: "advice-note-warn" };
+            return { rank: 1, label: "P1", badgeClass: "p-badge-p1" };
         }
 
         const p2Tokens = ["INACTIVE", "FAILED", "MISSING", "UNENCRYPTED", "NO AUTH", "WEAK", "WEAKNESSES"];
         if ((authMode === "auth" && (sev === "medium" || sev === "low") && p2Tokens.some((t) => combined.includes(t))) || (sev === "medium" && p2Tokens.some((t) => combined.includes(t)))) {
-            return { rank: 2, label: "P2", badgeClass: "advice-note-rem" };
+            return { rank: 2, label: "P2", badgeClass: "p-badge-p2" };
         }
 
-        return { rank: 3, label: "P3", badgeClass: "advice-note-muted" };
+        return { rank: 3, label: "P3", badgeClass: "p-badge-p3" };
     }
 
     function getServiceQuickNote(item) {
         const text = ((item?.title || "") + " " + (item?.evidence || "")).toLowerCase();
         const map = {
-            "21": "FTP (cleartext) — SFTP/FTPS သုံးပြီး firewall ဖြင့် ကန့်သတ်ပါ။",
-            "22": "SSH — Auth scan ဖြင့် root login / password auth ကို အတည်ပြုပါ။",
-            "23": "Telnet (unencrypted) — ပိတ်ပြီး SSH သို့ ပြောင်းပါ။",
-            "25": "SMTP (mail) — open relay စစ်ပြီး TLS/internal သာ ထားပါ။",
-            "53": "DNS — recursion/exposure ကို ကန့်သတ်ပါ။",
-            "80": "HTTP — HTTPS redirect နဲ့ headers စစ်ပါ။",
-            "445": "SMB — SMBv1 ပိတ်ပြီး share access ကန့်သတ်ပါ။",
-            "3306": "MySQL/MariaDB — bind-address နဲ့ firewall စစ်ပါ။",
-            "5432": "PostgreSQL — listen_addresses နဲ့ pg_hba.conf စစ်ပါ။"
+            "21": "FTP (cleartext) — switch to SFTP/FTPS and restrict via firewall.",
+            "22": "SSH — verify root login and password auth via Auth scan.",
+            "23": "Telnet (unencrypted) — disable and migrate to SSH.",
+            "25": "SMTP (mail) — verify open relay and limit to TLS/internal.",
+            "53": "DNS — restrict recursion and external exposure.",
+            "80": "HTTP — enforce HTTPS redirect and security headers.",
+            "445": "SMB — disable SMBv1 and restrict share access.",
+            "3306": "MySQL/MariaDB — verify bind-address and firewall rules.",
+            "5432": "PostgreSQL — verify listen_addresses and pg_hba.conf."
         };
         for (const port of Object.keys(map)) {
             if (text.includes(":" + port + "/tcp") || text.includes("port " + port)) return map[port];
@@ -245,11 +303,11 @@
             else zero.push(`${p} (0)`);
         });
 
-        const parts = [];
-        if (reported.length) parts.push(`<div class="advice-note-ok"><strong>Reported:</strong> <span class="mono">${escapeHtml(reported.join(", "))}</span></div>`);
-        if (zero.length) parts.push(`<div class="advice-note-warn"><strong>Zero-Finding:</strong> <span class="mono">${escapeHtml(zero.join(", "))}</span></div>`);
-        if (skipped.length) parts.push(`<div class="advice-note-muted"><strong>Skipped:</strong> <span class="mono">${escapeHtml(skipped.join(", "))}</span></div>`);
-        box.innerHTML = parts.join("") || '<div class="empty-note">No plugin data.</div>';
+        const pills = [];
+        reported.forEach((x) => pills.push(`<span class="status-chip chip-ok">Reported: ${escapeHtml(x)}</span>`));
+        zero.forEach((x) => pills.push(`<span class="status-chip chip-warn">Zero: ${escapeHtml(x)}</span>`));
+        skipped.forEach((x) => pills.push(`<span class="status-chip chip-muted">Skipped: ${escapeHtml(x)}</span>`));
+        box.innerHTML = `<div class="status-chip-row">${pills.join("") || '<span class="empty-note">No plugin data.</span>'}</div>`;
     }
 
     function renderSvgRiskTrend(historyRows) {
@@ -273,7 +331,7 @@
         ]);
         const polyline = pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
         const area = `${padL},${padT + plotH} ` + polyline + ` ${pts[pts.length - 1][0].toFixed(1)},${padT + plotH}`;
-        const circles = pts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4" fill="#38bdf8" stroke="#090e1a" stroke-width="1.5"><title>Scan #${p[3]}: ${p[2]}/100</title></circle>`).join("");
+        const circles = pts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5"><title>Scan #${p[3]}: ${p[2]}/100</title></circle>`).join("");
         const labels = pts.map((p) => `<text x="${p[0].toFixed(1)}" y="${h - 7}" text-anchor="middle" fill="#94a3b8" font-size="10">#${p[3]}</text>`).join("");
         svg.innerHTML = `
             <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="rgba(148,163,184,0.25)" />
@@ -298,7 +356,7 @@
             else if (s === "low") counts.Low++;
             else counts.Info++;
         });
-        const colors = { High: "#ef4444", Medium: "#f59e0b", Low: "#38bdf8", Info: "#64748b" };
+        const colors = { High: "#ef4444", Medium: "#f59e0b", Low: "#22c55e", Info: "#64748b" };
         const keys = Object.keys(counts);
         const maxC = Math.max(1, ...Object.values(counts));
         svg.innerHTML = keys.map((k, i) => {
@@ -334,10 +392,19 @@
         });
         fixItems.sort((a, b) => getPriorityInfo(a).rank - getPriorityInfo(b).rank);
 
+        const summaryStrip = document.getElementById("visualSummaryStrip");
+        if (summaryStrip) {
+            summaryStrip.innerHTML = `
+                <div class="summary-pill pill-fix"><strong>${fixItems.length}</strong> Actionable (P1/P2)</div>
+                <div class="summary-pill pill-ok"><strong>${okItems.length}</strong> Baseline / Monitor</div>
+                <div class="summary-pill pill-plugins"><strong>${Object.keys(pluginCounts).length}</strong> Active Plugins</div>
+            `;
+        }
+
         renderPluginStatus(findings, pluginCounts);
-        renderBarChart("severityChartContainer", Object.entries(sevCounts), { High: "#ef4444", Medium: "#f59e0b", Low: "#38bdf8", Info: "#64748b" });
+        renderSeverityDonutChart("severityChartContainer", sevCounts, findings.length);
         renderScoringFormulaNote();
-        renderBarChart("pluginChartContainer", Object.entries(pluginCounts), null, "#38bdf8");
+        renderBarChart("pluginChartContainer", Object.entries(pluginCounts), null, null);
 
         const fixList = document.getElementById("fixListContainer");
         const okList = document.getElementById("noFixListContainer");
@@ -351,10 +418,15 @@
                     const pr = getPriorityInfo(it);
                     const svc = getServiceQuickNote(it);
                     const cmd = extractCommandSnippet(it.remediation);
+                    const sevLower = String(it.severity || "medium").toLowerCase();
                     return `
-                        <li class="compact-advice-item">
+                        <li class="compact-advice-item prio-${escapeHtml(pr.label.toLowerCase())}">
                             <div class="compact-advice-top">
-                                <span><strong class="${pr.badgeClass}">[${pr.label}]</strong> <strong>${escapeHtml(it.title)}</strong></span>
+                                <span class="advice-title-wrap">
+                                    <span class="prio-chip ${pr.badgeClass}">${pr.label}</span>
+                                    <span class="sev ${escapeHtml(sevLower)}">${escapeHtml(it.severity || "Medium")}</span>
+                                    <strong>${escapeHtml(it.title)}</strong>
+                                </span>
                                 <span class="mono advice-note-muted">${escapeHtml(it.target || "")}</span>
                             </div>
                             ${svc ? `<div class="advice-note-svc">${escapeHtml(svc)}</div>` : ""}
@@ -381,7 +453,19 @@
             okList.innerHTML = okItems.length
                 ? okItems.map((it) => {
                     const svc = getServiceQuickNote(it);
-                    return `<li class="compact-advice-item"><strong>${escapeHtml(it.title)}</strong>${svc ? `<span class="advice-note-svc">${escapeHtml(svc)}</span>` : `<span class="advice-note-ok">Baseline / No confirmed exploit</span>`}</li>`;
+                    const sevLower = String(it.severity || "info").toLowerCase();
+                    return `
+                        <li class="compact-advice-item prio-p3">
+                            <div class="compact-advice-top">
+                                <span class="advice-title-wrap">
+                                    <span class="sev ${escapeHtml(sevLower)}">${escapeHtml(it.severity || "Info")}</span>
+                                    <strong>${escapeHtml(it.title)}</strong>
+                                </span>
+                                <span class="mono advice-note-muted">${escapeHtml(it.target || "")}</span>
+                            </div>
+                            ${svc ? `<span class="advice-note-svc">${escapeHtml(svc)}</span>` : `<span class="advice-note-ok">Baseline / No confirmed exploit</span>`}
+                        </li>
+                    `;
                 }).join("")
                 : '<li class="compact-advice-item advice-note-muted">No baseline items.</li>';
         }
